@@ -278,6 +278,8 @@ export const DE_PAGES: Record<string, string> = {
   'Stop picking': 'Auswahl beenden',
   'Stop using this account at': 'Dieses Konto nicht mehr nutzen ab',
   'Subscriptions': 'Abos',
+  'Limits': 'Limits',
+  'Claude has no daily limit: a 5-hour window that starts with your first message, and a weekly one. Until the time shown you can use all of it; then it starts again.': 'Claude hat kein Tageslimit, sondern ein 5-Stunden-Fenster, das mit deiner ersten Nachricht beginnt, und ein Wochenlimit. Bis zur angezeigten Uhrzeit kannst du alles verbrauchen, danach beginnt es von vorn.',
   'Sundays': 'Sonntags',
   'Switch': 'Schalter',
   'Task turns: your tasks\' own sessions. Workflow runs: scheduled runs. Orchestrator and router calls are recorded from 3 Dec on.': 'Aufgaben-Züge: die eigenen Sitzungen deiner Aufgaben. Workflow-Läufe: geplante Läufe. Orchestrator- und Router-Aufrufe werden ab 3. Dez. erfasst.',

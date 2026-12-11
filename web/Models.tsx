@@ -49,6 +49,7 @@ let cache: { models: Model[]; providers: ProviderStatus[]; use: Pick | null; loa
   loaded: false,
 };
 let useRev = 0;
+let refreshSeq = 0;
 let loading: Promise<void> | null = null;
 const subs = new Set<() => void>();
 const notify = () => subs.forEach((f) => f());
@@ -98,6 +99,7 @@ export function syncDefaultModel() {
 
 export function refreshModels() {
   const rev = useRev;
+  const seq = ++refreshSeq;
   // Fast path on cold start: GET /api/settings returns `use` right away while GET /api/providers checks live status.
   void api
     .settings()
@@ -112,17 +114,19 @@ export function refreshModels() {
     .catch(() => {});
   loading = Promise.all([api.models(), api.providers()])
     .then(async ([models, r]) => {
+      if (seq !== refreshSeq) return;
       // On a fresh server start, providerStatus() populates Antigravity's model list and invalidates modelCache,
       // so the parallel api.models() call may have missed its model labels. Re-fetch once if needed.
       const needAgyModels = r.providers.some((p) => p.kind === 'antigravity' && p.ready && !models.some((m) => m.provider === p.id && m.id));
       const finalModels = needAgyModels ? await api.models().catch(() => models) : models;
+      if (seq !== refreshSeq) return;
       const nextUse = rev === useRev ? (r.use ?? AUTO_PICK) : cache.use;
       cache = { models: finalModels, providers: r.providers, use: nextUse, loaded: true };
       if (nextUse) persistUse(nextUse);
       notify();
     })
     .catch(() => {
-      loading = null;
+      if (seq === refreshSeq) loading = null;
     });
   return loading;
 }

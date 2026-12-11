@@ -110,7 +110,7 @@ import { vaultAction } from "./PasswordVaults.tsx";
 import { SETUP_ITEMS_EVENT, progress, setupBoxShown, showSetup } from "./setupItems.ts";
 import { connectPrompt, type CatalogEntry } from "./connectorCatalog.ts";
 import { NEW_TODO, TODOS_EVENT, YourTodos } from "./Todos.tsx";
-import { GROUPINGS, ORDER_FIELDS, WHO } from "./issues.ts";
+import { DONE_WINDOWS, GROUPINGS, ORDER_FIELDS, WHO } from "./issues.ts";
 import { FolderPick, SideSort } from "./SideSort.tsx";
 import { SessionMenu } from "./SessionMenu.tsx";
 import { boldRow, isUnread } from "./unread.ts";
@@ -3415,6 +3415,16 @@ export function App() {
           if (store.get("issues:view") === "board" && g.id !== "none") store.set("issues:boardBy", g.id);
           else (store.set("issues:listBy", g.id), store.set("issues:view", "list"));
           window.dispatchEvent(new CustomEvent(TODOS_GROUP, { detail: g.id }));
+          showTodos();
+        },
+      })),
+      ...DONE_WINDOWS.map((w) => ({
+        id: `todos-done-${w.id}`,
+        label: tr("To-dos: show done ones: {name}", { name: tr(w.hint) }),
+        group: "Tasks",
+        // The person's own setting (`doneWindow`); the To-dos page reads it again when the service says it changed.
+        run: () => {
+          api.saveSettings({ doneWindow: w.id }).catch((e: Error) => flash(e.message));
           showTodos();
         },
       })),

@@ -1,7 +1,7 @@
 // Start a task like a new session in Claude Code desktop: a big composer in the middle, folder and model in its bar.
 import { modKey } from './keys.ts';
 import { RefChips, useAttachments } from './Attach.tsx';
-import { dropRef, goneRefs, insertRef, plainRefs } from './imagerefs.ts';
+import { dropRef, goneRefs, insertRef, plainRefs, promptFirstLine } from './imagerefs.ts';
 import { type ReactElement, useEffect, useMemo, useRef, useState } from 'react';
 import { api, type GitInfo, type Task, type VoiceMeta } from './api.ts';
 import { createModelFields, resolveSessionModel } from './defaultModel.ts';
@@ -362,7 +362,7 @@ export function NewSession({ onCancel, onStart, error: startError, developer = t
     const id = newTaskId();
     const compose = files.settled();
     const now = Date.now();
-    const firstLine = text.split('\n')[0] ?? '';
+    const firstLine = promptFirstLine(text);
     const task: Task = {
       id,
       title: (firstLine.length > 80 ? `${firstLine.slice(0, 77)}…` : firstLine) || tr('New task'),

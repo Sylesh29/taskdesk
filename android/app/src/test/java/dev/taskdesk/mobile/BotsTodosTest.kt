@@ -71,6 +71,9 @@ class BotsTodosTest {
         repeat(50) { assertTrue(NewTaskRules.newId().matches(Regex("^[0-9a-f]{8}$"))) }
         assertEquals("New task", NewTaskRules.title("  \n"))
         assertEquals("Fix the login", NewTaskRules.title("Fix the login\nand the tests"))
+        assertEquals("Fix the login", NewTaskRules.title("[image #1] [image #2] Fix the login"))
+        assertEquals("Fix the login", NewTaskRules.title("[image #1]\n\nFix the login"))
+        assertEquals("New task", NewTaskRules.title("[image #1]"))
         assertEquals("x".repeat(77) + "…", NewTaskRules.title("x".repeat(100)))
     }
 

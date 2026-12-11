@@ -234,7 +234,10 @@ struct NewTaskView: View {
     /// The task as the list shows it until Taskdesk has it.
     private func pendingTask(id: String, text: String, voice: Bool, cwd: String, place: String, incognito: Bool) -> TaskItem {
         let now = Date().timeIntervalSince1970 * 1000
-        let first = text.split(separator: "\n", maxSplits: 1).first.map(String.init) ?? ""
+        let cleaned = text.replacing(#/\[image[ \u{00A0}]#\d+\]/#, with: " ")
+        let first = cleaned.split(separator: "\n", omittingEmptySubsequences: true)
+            .map { $0.replacing(#/[ \t]+/#, with: " ").trimmingCharacters(in: .whitespaces) }
+            .first(where: { !$0.isEmpty }) ?? ""
         // The server's title for a voice task until its transcript is in (routes/tasks.ts VOICE_TITLE).
         let title = first.count > 80 ? String(first.prefix(77)) + "…" : (first.isEmpty ? (voice ? "Voice message" : "New task") : first)
         return TaskItem(id: id, title: title, prompt: text, cwd: cwd == "auto" || incognito ? "~" : cwd, status: "working", busy: true, pending: nil, updatedAt: now, createdAt: now, place: place.isEmpty || incognito ? nil : place, owner: store.me?.person, incognito: incognito ? true : nil)

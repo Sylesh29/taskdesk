@@ -4,8 +4,9 @@ import { keyText, modKey } from './keys.ts';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Logo } from './Logo.tsx';
 import { ProviderWizard } from './ProviderWizard.tsx';
+import { mergeProvider } from './providerwizard.ts';
 import { I } from './icons.tsx';
-import { Badge, Button, Empty, InfoTip, Notice, Progress, Kbd } from './ui.tsx';
+import { Badge, Button, Empty, InfoTip, Notice, Progress, Shimmer, Kbd } from './ui.tsx';
 import { api, logoKey, signsIn, type Account, type Model, type ProviderKind, type ProviderStatus, type ServerAccount, type Task, type Use, type UsageWindow } from './api.ts';
 import { record, recordCant } from './undo.ts';
 import { ModelPicker } from './ModelPicker.tsx';
@@ -279,9 +280,11 @@ export function resetText(ms: number | null): string {
   if (left <= 0) return t('resets now');
   if (left < 24 * 3600_000) {
     const mins = Math.round(left / 60_000);
+    if (mins <= 0) return t('resets now');
     const h = Math.floor(mins / 60);
     const m = mins % 60;
-    return t('resets in {time}', { time: `${h ? `${h}h` : ''}${h && m ? ' ' : ''}${m || !h ? `${m}m` : ''}` });
+    const at = new Intl.DateTimeFormat(uiLocale(), { hour: 'numeric', minute: '2-digit' }).format(ms);
+    return t('resets in {time} · {at}', { time: `${h ? `${h}h` : ''}${h && m ? ' ' : ''}${m || !h ? `${m}m` : ''}`, at });
   }
   return t('resets {when}', { when: new Intl.DateTimeFormat(uiLocale(), { weekday: 'short', hour: 'numeric', minute: '2-digit' }).format(ms) });
 }
@@ -447,15 +450,29 @@ export function AccountSwitch({
   const rows: Row[] = [...claudeRows, ...provRows];
   const canAddAccount = !!accounts && !server && !providersOnly;
 
+  const providersReq = useRef(0);
+  const [checkingIds, setCheckingIds] = useState<string[]>([]);
   const loadProviders = useCallback(() => {
+    const req = ++providersReq.current;
     api
       .providers()
       .then((r) => {
+        if (req !== providersReq.current) return;
         setProviders(r.providers);
+        setCheckingIds([]);
         setUse(r.use);
       })
-      .catch((e) => setError((e as Error).message));
-    api.models().then(setModels).catch(() => undefined);
+      .catch((e) => {
+        if (req !== providersReq.current) return;
+        setCheckingIds([]);
+        setError((e as Error).message);
+      });
+    api
+      .models()
+      .then((m) => {
+        if (req === providersReq.current) setModels(m);
+      })
+      .catch(() => undefined);
   }, []);
   const load = useCallback(() => {
     setError(null);
@@ -518,7 +535,10 @@ export function AccountSwitch({
       .catch((e) => setError((e as Error).message));
   };
 
-  const googleLogin = useAntigravitySignIn(load);
+  const googleLogin = useAntigravitySignIn((provider) => {
+    setCheckingIds((ids) => (ids.includes(provider.id) ? ids : [...ids, provider.id]));
+    load();
+  });
   const terminal = (p: ProviderStatus, what: 'key' | 'login') => {
     if (what === 'login' && p.kind === 'antigravity') return void googleLogin.start(p);
     if (what === 'key' && server && isMultiplayer()) {
@@ -649,11 +669,17 @@ export function AccountSwitch({
   if (adding)
     return (
       <ProviderWizard
-        onClose={() => {
+        onClose={(result) => {
           setAdding(false);
+          if (result?.provider) {
+            const updated = result.provider;
+            setProviders((l) => mergeProvider(l, updated));
+            if (result.checking && !updated.ready) {
+              setCheckingIds((ids) => (ids.includes(updated.id) ? ids : [...ids, updated.id]));
+            }
+          }
           loadProviders();
         }}
-        onAdded={() => loadProviders()}
       />
     );
 
@@ -820,14 +846,14 @@ export function AccountSwitch({
                 name={p.name}
                 badges={
                   <>
-                    {!p.ready ? <Badge tone="bad">{tr('Not ready')}</Badge> : limit ? <Badge tone="bad">{tr('Limited')}{limit.resetsAt ? ` · ${resetText(limit.resetsAt)}` : ''}</Badge> : <Badge tone="ok">{tr('Ready')}</Badge>}
+                    {!p.ready && checkingIds.includes(p.id) ? <Badge>{tr('Checking…')}</Badge> : !p.ready ? <Badge tone="bad">{tr('Not ready')}</Badge> : limit ? <Badge tone="bad">{tr('Limited')}{limit.resetsAt ? ` · ${resetText(limit.resetsAt)}` : ''}</Badge> : <Badge tone="ok">{tr('Ready')}</Badge>}
                     {isUse && <Badge tone="now">{tr('New tasks')} · {modelName(models, providers, use!).split(' · ')[0]}</Badge>}
                     {busy === p.id && <Badge>{tr('Switching…')}</Badge>}
                   </>
                 }
                 sub={[p.email, sub].filter(Boolean).join(' · ')}
-                note={removing === p.id ? tr('Press ⌫ again to remove this provider (the key stays in {where}).', { where: isServerMode() ? '/etc/taskdesk/env' : tr('the Keychain') }) : statusLine}
-                noteBad={!p.ready}
+                note={removing === p.id ? tr('Press ⌫ again to remove this provider (the key stays in {where}).', { where: isServerMode() ? '/etc/taskdesk/env' : tr('the Keychain') }) : !p.ready && checkingIds.includes(p.id) ? <Shimmer>{tr('Sign-in complete. Checking your connection…')}</Shimmer> : statusLine}
+                noteBad={!p.ready && !checkingIds.includes(p.id)}
                 bars={removing !== p.id && <WinBars wins={wins} />}
                 keys={[
                   ...(p.ready ? [['↵', tr('choose a model')] as KeyHint] : []),

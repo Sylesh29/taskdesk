@@ -46,7 +46,7 @@ test('the sidebar count: my open ones only', () => {
   assert.equal(myOpenCount([], 'me'), 0);
 });
 
-import { addFieldsFor, cleanGroupBy, cleanHidden, cleanOrderDir, cleanOrderField, displayChanged, dropFields, groupingsFor, groupIssues, hasDirection, nextGroupBy, NO_LABEL, orderSorter, recentEnough, uniqueOrder } from './issues.ts';
+import { addFieldsFor, cleanGroupBy, cleanHidden, cleanOrderDir, cleanOrderField, displayChanged, dropFields, groupingsFor, groupIssues, hasDirection, nextGroupBy, NO_LABEL, orderSorter, recentEnough, uniqueOrder, doneWindowOf, doneWindowMs, RECENT_DONE_MS } from './issues.ts';
 
 // Display (Linear's): one Ordering key with a direction, fixed tie-breakers inside it.
 const rows = [
@@ -110,6 +110,15 @@ test('Grouping per layout, the drop into a board column, recent done ones, prope
   const done = (days: number) => ({ status: 'done', doneAt: now - days * 86_400_000, updatedAt: 0 });
   assert.ok(recentEnough(done(3), now) && !recentEnough(done(20), now));
   assert.ok(recentEnough({ status: 'todo', updatedAt: 0 }, now), 'open ones always show');
+  // The Done window (Display › Done, #1465): a day, 7 days, 14 days (default) or all.
+  assert.equal(doneWindowOf('1d'), '1d');
+  assert.equal(doneWindowOf('nope'), '14d');
+  assert.equal(doneWindowOf(undefined), '14d');
+  assert.ok(recentEnough(done(0.5), now, doneWindowMs('1d')) && !recentEnough(done(2), now, doneWindowMs('1d')));
+  assert.ok(recentEnough(done(6), now, doneWindowMs('7d')) && !recentEnough(done(8), now, doneWindowMs('7d')));
+  assert.equal(doneWindowMs('14d'), RECENT_DONE_MS);
+  assert.ok(recentEnough(done(99), now, doneWindowMs('all')), 'all keeps every done one');
+  assert.ok(recentEnough({ status: 'todo', updatedAt: 0 }, now, doneWindowMs('1d')), 'open ones show with any window');
   assert.deepEqual(cleanHidden('labels,nope,due'), ['labels', 'due']);
   const def = { order: 'priority' as const, dir: 'asc' as const, listBy: 'status' as const, boardBy: 'who' as const, hidden: [] };
   assert.ok(!displayChanged(def));

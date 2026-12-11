@@ -3507,6 +3507,7 @@ async function settleTurn(taskId: string, run: Run) {
         const model = await modelOn(to, cur);
         const back = backOf(cur, from, to, from.kind === 'claude' && !isServer() ? until : undefined);
         updateTask(taskId, { provider: to.id === 'claude' ? undefined : to.id, model, limitResetsAt: null, limitFrom: back ?? null });
+        if (!cur.brief) void summarize(taskId);
         const why = outcome.limit.signedOut ? 'is signed out' : 'is out of quota';
         const home = back ? getProvider(back.provider).name : null;
         activity(taskId, 'provider', `Moved from ${from.name} to ${to.name}${model ? ` (${model})` : ''}: ${from.name} ${why}${home ? `; back to ${home} when it has room` : ''}`);
@@ -3896,6 +3897,7 @@ async function routeStart(taskId: string, first = '') {
   // The person picked a model by hand meanwhile (route cleared): theirs wins.
   if (!now || now.route?.pick !== 'pending') return;
   updateTask(taskId, { provider: to.id === 'claude' ? undefined : to.id, model, route: { pick: p.model, reason: p.reason, errors: 0, turns: 0 } });
+  if (!now.brief) void summarize(taskId);
   activity(taskId, 'provider', pickText(to.name, model, p.reason));
   logRoute({ task: taskId, owner: now.owner ?? null, event: 'pick', model: p.model, provider: to.id, mode, reason: p.reason, title: now.title });
 }
@@ -4015,15 +4017,31 @@ export async function summarize(taskId: string, o: { force?: boolean } = {}) {
   const task = getTask(taskId);
   if (!task || (task.brief && !o.force) || briefing.has(taskId)) return;
   briefing.add(taskId);
-  let text = '';
+  const prompt = briefTitlePrompt(ownerName(task), task.prompt, nameLanguage(task));
+  const ask = (t: Task) => oneShot(t, { system: BRIEF_TITLE_SYSTEM, prompt, small: true, maxTurns: 1 }).catch(() => '');
+  let parsed = { title: '', brief: '' };
   try {
-    text = await oneShot(task, { system: BRIEF_TITLE_SYSTEM, prompt: briefTitlePrompt(ownerName(task), task.prompt, nameLanguage(task)), small: true, maxTurns: 1 });
-  } catch {
-    // No summary: the panel shows the start of the task text instead, and the title stays.
+    // A new Automatic task starts on Claude as a placeholder while routeStart picks its subscription. When Claude has
+    // no ready account on this server (all limited or none configured), skip straight to a ready subscription.
+    const skipFirst = isServer() && getProvider(task.provider).kind === 'claude' && !claudeReadyFor(task.owner ?? null) && !task.incognito;
+    if (!skipFirst) parsed = parseBriefTitle(await ask(task));
+    if (!parsed.title && !parsed.brief) {
+      const cur = getTask(taskId);
+      const moved = !!cur && cur.provider !== task.provider;
+      if (moved) parsed = parseBriefTitle(await ask(cur));
+      if (!parsed.title && !parsed.brief && cur && !cur.incognito) {
+        const tried = cur.provider || 'claude';
+        const alt = await pickSubscription(cur, skipFirst && !moved ? null : tried);
+        if (alt && (!moved || alt.id !== tried)) {
+          const model = alt.kind === 'claude' ? 'haiku' : (await tierModelsFor(alt, cur.owner ?? null).catch(() => ({ fast: '' }))).fast || alt.models[0] || '';
+          parsed = parseBriefTitle(await ask({ ...cur, provider: alt.id === 'claude' ? undefined : alt.id, model }));
+        }
+      }
+    }
   } finally {
     briefing.delete(taskId);
   }
-  const { title, brief } = parseBriefTitle(text);
+  const { title, brief } = parsed;
   const now = getTask(taskId);
   if (!now) return;
   const retitle = title && title !== now.title && (o.force || mayRetitle(now));
@@ -5022,6 +5040,7 @@ export async function resumeOnFallback(): Promise<number> {
       const model = await modelOn(to, cur);
       const back = backOf(cur, from, to);
       updateTask(cur.id, { provider: to.id === 'claude' ? undefined : to.id, model, limitResetsAt: null, limitFrom: back ?? null });
+      if (!cur.brief) void summarize(cur.id);
       activity(cur.id, 'provider', `Moved from ${from.name} to ${to.name}${model ? ` (${model})` : ''}: ${to.name} has room${back ? `; back to ${getProvider(back.provider).name} when it has room` : ''}`);
       void send(cur.id, `${cur.limitNoModel ? `${to.name} is connected now.` : `${to.name} has room while ${from.name} is at its usage limit.`} Taskdesk moved this task to ${to.name}. Continue where you stopped.`, 'continue', 'system');
       n++;

@@ -216,6 +216,7 @@ export const DE_MESSENGERS: Record<string, string> = {
   // Usage bars and the ⇧A dialog (web/dialogs.tsx)
   "resets now": "wird jetzt zurückgesetzt",
   "resets in {time}": "wird in {time} zurückgesetzt",
+  "resets in {time} · {at}": "wird in {time} zurückgesetzt · {at} Uhr",
   "resets {when}": "wird {when} zurückgesetzt",
   "Claude did not report this limit": "Claude hat dieses Limit nicht gemeldet",
   "not reported": "nicht gemeldet",

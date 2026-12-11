@@ -7,9 +7,10 @@
 // the days shown (server/fees.ts: prices from claude.com/pricing, plans from Anthropic or picked in Subscriptions).
 import { keyAway } from "./surface.tsx";
 import { useEffect, useState } from "react";
-import { api, type UsagePlanList, type UsageShare, type UsageSummary, type UsageVendor } from "./api.ts";
+import { api, type Account, type UsagePlanList, type UsageShare, type UsageSummary, type UsageVendor } from "./api.ts";
 import { SetGroup, SetTitle } from "./Settings.tsx";
 import { Progress, Select, Segmented, Badge, Button, Card, IconButton, SkeletonRows } from "./ui.tsx";
+import { UsageBars } from "./dialogs.tsx";
 import { personColor, personName } from "./team.ts";
 import { isTyping } from "./typing.ts";
 import { getLang, langLocale, t, uiLocale, useT } from "./i18n.ts";
@@ -104,6 +105,37 @@ function Daily({ s, rows = s.daily, dense }: { s: UsageSummary; rows?: UsageSumm
  *  shown. A plan comes from Anthropic where it says (`api`), else someone picks it here (`manual`, flagged as maybe out
  *  of date). The prices come from claude.com/pricing (server/fees.ts). */
 const VENDOR_NAME: Record<UsageVendor, string> = { claude: "Anthropic", openai: "OpenAI", google: "Google" };
+
+/** When each Claude account's limits reset, always, not only at the limit. Claude has no daily limit: a 5-hour window
+ *  (starts with the first message) and a weekly one. A window nobody started has no reset time yet. */
+function Limits() {
+  const tr = useT();
+  const [accounts, setAccounts] = useState<Account[]>([]);
+  useEffect(() => {
+    let live = true;
+    const load = () => api.accounts().then((a) => live && setAccounts(a.filter((x) => x.usage && !x.expired))).catch(() => {});
+    void load();
+    const timer = setInterval(load, 60_000);
+    return () => {
+      live = false;
+      clearInterval(timer);
+    };
+  }, []);
+  if (!accounts.length) return null;
+  return (
+    <SetGroup
+      title={tr("Limits")}
+      tip={tr("Claude has no daily limit: a 5-hour window that starts with your first message, and a weekly one. Until the time shown you can use all of it; then it starts again.")}
+    >
+      {accounts.map((a) => (
+        <div key={a.email} className="mrow ulimit-row">
+          <span className="ulimit-label">{a.email}</span>
+          {a.usage && <UsageBars usage={a.usage} />}
+        </div>
+      ))}
+    </SetGroup>
+  );
+}
 
 function Subscriptions({ s, onChange }: { s: UsageSummary; onChange: () => void }) {
   const tr = useT();
@@ -298,6 +330,7 @@ export function UsagePage({ onOpenTask }: { onOpenTask?: (id: string) => void })
               </Card>
             )}
           </div>
+          <Limits />
           <SetGroup title={month ? monthName(month) : tr("Per day")}>
             {month ? <Daily s={s} rows={fillMonth(s, month)} dense /> : <Daily s={s} />}
           </SetGroup>

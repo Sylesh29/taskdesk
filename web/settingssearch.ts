@@ -154,6 +154,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "memory", label: "Trash", words: "restore forgotten deleted undo" }, // i18n-ignore
   // Usage
   { section: "usage", label: "Per person", words: "people team cost", only: ["mp"] }, // i18n-ignore
+  { section: "usage", label: "Limits", words: "reset resets 5 hour week weekly limit when until time claude account remaining left", find: "Limits" }, // i18n-ignore
   { section: "usage", label: "Paid per use", words: "api cost paid money spend" }, // i18n-ignore
   { section: "usage", label: "Subscriptions", words: "plan subscription max pro price set plan", find: "Subscriptions" }, // i18n-ignore
   { section: "usage", label: "Per kind", words: "tasks workflows subagents orchestrator" }, // i18n-ignore

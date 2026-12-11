@@ -22,7 +22,7 @@ import { RadioGroup, RadioGroupItem } from "./components/ui/radio-group.tsx";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "./components/ui/popover.tsx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, menuItem } from "./components/ui/dropdown-menu.tsx";
 import { needsYou } from "./view.ts";
-import { LANES, STATUS_NAMES, PRIORITY_NAMES, WHO, NO_LABEL, ORDER_FIELDS, PROPS, DEFAULT_GROUP, FIXED_KEYS, addFieldsFor, byDone, cleanGroupBy, cleanHidden, cleanOrderDir, cleanOrderField, cleanWho, displayChanged, doneLast, dropFields, groupingsFor, groupIssues, hasDirection, nextGroupBy, orderSorter, recentEnough, uniqueOrder, type GroupBy, type Layout, type OrderDir, type OrderField, type Prop, dropInto, issueBack, issueChangeText, laneOf, lanesFor, matches, nextWho, quickAddHow, shownFor, type AddTarget, type LaneId, type Who } from "./issues.ts";
+import { LANES, STATUS_NAMES, PRIORITY_NAMES, WHO, NO_LABEL, ORDER_FIELDS, PROPS, DEFAULT_GROUP, FIXED_KEYS, addFieldsFor, byDone, cleanGroupBy, cleanHidden, cleanOrderDir, cleanOrderField, cleanWho, displayChanged, doneLast, dropFields, groupingsFor, groupIssues, hasDirection, nextGroupBy, orderSorter, recentEnough, uniqueOrder, DONE_WINDOWS, DEFAULT_DONE_WINDOW, doneWindowMs, doneWindowOf, type DoneWindow, type GroupBy, type Layout, type OrderDir, type OrderField, type Prop, dropInto, issueBack, issueChangeText, laneOf, lanesFor, matches, nextWho, quickAddHow, shownFor, type AddTarget, type LaneId, type Who } from "./issues.ts";
 import { GROUP_COLORS, REMIND_STEPS, dueLabel, hasTime, remindLabel } from "./todos.ts";
 import { NEW_TODO, TODOS_EVENT } from "./Todos.tsx";
 import { record, undoable } from "./undo.ts";
@@ -59,6 +59,8 @@ export const TODOS_DISPLAY = "taskdesk:todos-display";
 
 const STATUS_ORDER: IssueStatus[] = ["backlog", "todo", "progress", "review", "done", "canceled"];
 const DAY = 86_400_000;
+/** The service says the person's settings changed (web/App.tsx sends it). */
+const SETTINGS_EVENT = "taskdesk:settings";
 
 export function StatusIcon({ s, size = 14 }: { s: IssueStatus; size?: number }) {
   const tr = useT();
@@ -251,8 +253,28 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
   const [boardBy, setBoardBy] = useState<GroupBy>(() => cleanGroupBy(store.get("issues:boardBy"), "board"));
   const [orderBy, setOrderBy] = useState<OrderField>(() => cleanOrderField(store.get("issues:orderBy")));
   const [orderDir, setOrderDir] = useState<OrderDir>(() => cleanOrderDir(store.get("issues:orderDir")));
-  /** The board's Done column (or Done ones in other columns): older than 14 days too, after "Show N older". */
+  /** The board's Done column (or Done ones in other columns): older ones too, after "Show N older". */
   const [allDone, setAllDone] = useState(false);
+  // How long done ones stay (Display › Done): the person's own setting on the service (`doneWindow`, #1465), so it
+  // follows them to every device and their agents can change it; read again when the service says settings changed.
+  const [doneWindow, setDoneWindowState] = useState<DoneWindow>(DEFAULT_DONE_WINDOW);
+  useEffect(() => {
+    let live = true;
+    const read = () => void api.settings().then((s) => live && setDoneWindowState(doneWindowOf(s.doneWindow))).catch(() => {});
+    read();
+    window.addEventListener(SETTINGS_EVENT, read);
+    return () => {
+      live = false;
+      window.removeEventListener(SETTINGS_EVENT, read);
+    };
+  }, []);
+  const setDoneWindow = (w: DoneWindow) => {
+    const was = doneWindow;
+    setDoneWindowState(w);
+    setAllDone(false);
+    api.saveSettings({ doneWindow: w }).catch((e: Error) => (setDoneWindowState(was), flash(e.message)));
+  };
+  const doneWin = DONE_WINDOWS.find((w) => w.id === doneWindow)!;
   const [hidden, setHidden] = useState<Prop[]>(() => cleanHidden(store.get("issues:hide")));
   const shows = (p: Prop) => !hidden.includes(p);
   const [orderOpen, setOrderOpen] = useState(false);
@@ -416,8 +438,8 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
     by.done.sort(byDone);
     return by;
   }, [shown, orderBy, orderDir]);
-  const recentDone = (i: Issue) => recentEnough(i, Date.now());
-  // The board's Done lane: the last 14 days, all after "Show N older".
+  const recentDone = (i: Issue) => recentEnough(i, Date.now(), doneWindowMs(doneWindow));
+  // The board's Done lane: the chosen window (Display › Done, 14 days by default), all after "Show N older".
   const doneShown = allDone ? lanes.done : lanes.done.filter(recentDone);
   const boardLanes = shownLanes;
 
@@ -453,13 +475,13 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
     },
     [orderBy, orderDir, me, people, groups, data, metaOf],
   );
-  // The list's sections (done ones of the last 14 days, last in each; a to-do with several labels is in each label's).
-  const sections = useMemo(() => groupsOf(shown.filter(recentDone), listBy, false), [groupsOf, shown, listBy]);
+  // The list's sections (done ones of the chosen window, last in each; a to-do with several labels is in each label's).
+  const sections = useMemo(() => groupsOf(shown.filter(recentDone), listBy, false), [groupsOf, shown, listBy, doneWindow]);
   // The board's columns when it is grouped other than by who does it (its classic lanes). Status and priority keep their
   // empty columns, so a card can go there; "Won't do" only when something is in it.
   const lanesBoard = boardBy === "who";
-  const cols = useMemo(() => (lanesBoard ? [] : groupsOf(shown.filter((i) => allDone || recentDone(i)), boardBy, FIXED_KEYS.includes(boardBy)).filter((c) => c.items.length || !(boardBy === "status" && c.id === "canceled"))), [lanesBoard, groupsOf, shown, boardBy, allDone]);
-  const olderDone = useMemo(() => shown.filter((i) => !recentDone(i)).length, [shown]);
+  const cols = useMemo(() => (lanesBoard ? [] : groupsOf(shown.filter((i) => allDone || recentDone(i)), boardBy, FIXED_KEYS.includes(boardBy)).filter((c) => c.items.length || !(boardBy === "status" && c.id === "canceled"))), [lanesBoard, groupsOf, shown, boardBy, allDone, doneWindow]);
+  const olderDone = useMemo(() => shown.filter((i) => !recentDone(i)).length, [shown, doneWindow]);
   /** Folded list sections (this device), keyed by grouping and section: Done and Won't do start folded. */
   const [folded, setFolded] = useState<Record<string, boolean>>(() => {
     try {
@@ -752,7 +774,7 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
       </>
     ),
   };
-  const laneHint: Record<LaneId, string> = { backlog: tr("not started"), people: tr("by {name}", { name: tr(ORDER_FIELDS.find((o) => o.id === orderBy)!.name).toLowerCase() }), agents: tr("working on it"), done: allDone ? tr("all") : tr("last 14 days") };
+  const laneHint: Record<LaneId, string> = { backlog: tr("not started"), people: tr("by {name}", { name: tr(ORDER_FIELDS.find((o) => o.id === orderBy)!.name).toLowerCase() }), agents: tr("working on it"), done: allDone ? tr("all") : tr(doneWin.hint) };
 
   const laneBoard = (
     <div className="is-board" style={{ gridTemplateColumns: boardLanes.map((l) => (shutLanes.includes(l.id) ? "44px" : "var(--lane-w)")).join(" ") }}>
@@ -826,7 +848,7 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
               )}
               {l.id === "done" && allDone && lanes.done.some((i) => !recentDone(i)) && (
                 <Button variant="ghost" size="sm" className="is-more" onClick={() => setAllDone(false)}>
-                  {tr("Only the last 14 days")}
+                  {tr(doneWin.only)}
                 </Button>
               )}
               {!n && l.id !== "agents" && !(l.id === "done" && lanes.done.length) && <Empty size="sm" center boxed>{l.id === "backlog" ? tr("Nothing waiting. Add one above.") : l.id === "people" ? tr("Nothing for you to do.") : tr("Nothing done lately.")}</Empty>}
@@ -1038,6 +1060,8 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
               setDir={setOrderDir}
               hidden={hidden}
               setHidden={setHidden}
+              doneWindow={doneWindow}
+              setDoneWindow={setDoneWindow}
               changed={displayChanged({ order: orderBy, dir: orderDir, listBy, boardBy, hidden })}
               onReset={resetDisplay}
             />
@@ -1134,6 +1158,7 @@ function DisplayPop(p: {
   by: GroupBy; setBy: (g: GroupBy) => void;
   order: OrderField; setOrder: (o: OrderField) => void; dir: OrderDir; setDir: (d: OrderDir) => void;
   hidden: Prop[]; setHidden: (h: Prop[]) => void; changed: boolean; onReset: () => void;
+  doneWindow: DoneWindow; setDoneWindow: (w: DoneWindow) => void;
 }) {
   const tr = useT();
   const groupIcon: Record<GroupBy, ReactNode> = { status: <StatusIcon s="progress" />, who: <I.user />, priority: <PriorityIcon p={2} />, label: <I.tag />, group: <I.folder />, none: <I.close /> };
@@ -1166,6 +1191,10 @@ function DisplayPop(p: {
             )}
             <Select className="is-disp-sel" withIcon ariaLabel={tr("Ordering")} tip={`${tr(ORDER_FIELDS.find((o) => o.id === p.order)!.then)} · O`} value={p.order} onChange={(v) => p.setOrder(v as OrderField)} options={ORDER_FIELDS.map((o) => ({ value: o.id, label: tr(o.name), icon: orderIcon[o.id] }))} />
           </span>
+        </div>
+        <div className="is-disp-row">
+          <span className="is-disp-name">{tr("Done")}</span>
+          <Select className="is-disp-sel" withIcon ariaLabel={tr("Done ones shown")} tip={tr("How long done to-dos stay on the board and in the list")} value={p.doneWindow} onChange={(v) => p.setDoneWindow(v as DoneWindow)} options={DONE_WINDOWS.map((w) => ({ value: w.id, label: tr(w.name), icon: <StatusIcon s="done" /> }))} />
         </div>
       </div>
       <div className="is-disp-props">

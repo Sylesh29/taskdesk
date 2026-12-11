@@ -5,7 +5,7 @@ import { Button, Dialog, Notice } from './ui.tsx';
 import { Embedded } from './surface.tsx';
 import { useT } from './i18n.ts';
 
-export function useAntigravitySignIn(onConnected: () => void) {
+export function useAntigravitySignIn(onConnected: (provider: ProviderStatus) => void) {
   const tr = useT();
   const [flow, setFlow] = useState<{ provider: ProviderStatus; id: string; error?: string } | null>(null);
   const cancel = useRef<(() => void) | null>(null);
@@ -40,7 +40,7 @@ export function useAntigravitySignIn(onConnected: () => void) {
           <Button onClick={() => void start(flow.provider)}>{tr('Try again')}</Button>
         </> : <TourSignIn provider="antigravity" spec={{ id: flow.id, label: flow.provider.name }} tab={null}
           terminal={false} openAutomatically={false} cancel={cancel} onRetry={() => void start(flow.provider)}
-          onConnected={() => { setFlow(null); onConnected(); }} />}
+          onConnected={() => { const p = flow.provider; setFlow(null); onConnected(p); }} />}
         <div className="dialog-bar"><Button autoFocus variant="ghost" onClick={close}>{tr('Cancel')}</Button></div>
       </Dialog>
     </Embedded.Provider>

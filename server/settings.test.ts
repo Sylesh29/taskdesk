@@ -63,3 +63,12 @@ test('fullContext: off by default, each person their own', () => {
   settings.saveSettings({ fullContext: false }, 'ana');
   assert.equal(settings.getSettings('ana').fullContext, false);
 });
+
+test('doneWindow: 14 days by default, each person their own, unknown values fall back (#1465)', () => {
+  assert.equal(settings.getSettings('ana').doneWindow, '14d');
+  settings.saveSettings({ doneWindow: '1d' }, 'ana');
+  assert.equal(settings.getSettings('ana').doneWindow, '1d');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(data, 'people', 'ana', 'settings.json'), 'utf8')).doneWindow, '1d');
+  const back = settings.adoptSettings({ doneWindow: '3 weeks' }, 'ana');
+  assert.equal(back.doneWindow, '14d');
+});

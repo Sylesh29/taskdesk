@@ -1,4 +1,5 @@
 // The person's settings: name, the welcome tour, keep awake.
+import { DONE_WINDOWS, doneWindowOf } from '../../web/issues.ts';
 import { featuresOf } from '../../web/features.ts';
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
@@ -122,6 +123,11 @@ export function register(router: Router) {
         }
         // "Show Bots" is each person's own too (off hides Bots for them; their Bots keep waking up).
         if (typeof body.bots === 'boolean' && Object.keys(body).length === 1) return json(res, 200, saveSettings({ bots: body.bots }));
+        // How long done to-dos stay on the To-dos board (Display › Done) is each person's own too; their agents may change it.
+        if (typeof body.doneWindow === 'string' && Object.keys(body).length === 1) {
+          if (!DONE_WINDOWS.some((w) => w.id === body.doneWindow)) return json(res, 400, { error: 'doneWindow must be 1d, 7d, 14d or all' });
+          return json(res, 200, saveSettings({ doneWindow: doneWindowOf(body.doneWindow) }));
+        }
         // Closing the apps box is each person's own too.
         if (typeof body.appsBoxClosed === 'boolean' && Object.keys(body).length === 1) return json(res, 200, saveSettings({ appsBoxClosed: body.appsBoxClosed }));
         // Voice input (mic, ⌃⌥R, hold fn, the iPhone's mic) is each person's own too.
