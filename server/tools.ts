@@ -24,7 +24,7 @@ import { asPerson, getSettings, userName } from './settings.ts';
 import { timeLabel } from './cronzone.ts';
 import { isServer, sudoBlocked } from './mode.ts';
 import { Router } from './routes/router.ts';
-import { type AskEv, answerFirst, commandNotShown, replacedUnseen, sudoCardError } from './asks.ts';
+import { type AskEv, answerFirst, commandNotShown, leftOutOfCard, leftOutText, replacedUnseen, sudoCardError } from './asks.ts';
 import { type ChatEvent, type Command, type Link, type NextStep, type Option, type Task, type Todo, addEvent, addPreview, broadcast, getEvents, getTask, listTasks, patchEvent, updateTask } from './store.ts';
 import { isEmoji, reactTarget, toggleReaction } from '../web/reactions.ts';
 import { approvedOption, parseApproval, renewOption } from './approval.ts';
@@ -61,6 +61,8 @@ import { notDoneWhilePrOpen } from './prompts.ts';
 
 /** ask_user cards refused by `commandNotShown`, by task: the question, so the same card goes up on the next try. */
 const refusedNoCommand = new Map<string, string>();
+/** ask_user cards refused by `leftOutOfCard`, by task: the question, so the same card goes up on the next try. */
+const refusedLeftOut = new Map<string, string>();
 
 export type ToolOutcome = { ask: AskEv | null; done: Extract<ChatEvent, { kind: 'done' }> | null };
 
@@ -134,6 +136,7 @@ async function api(): Promise<Router> {
   // so the `api` tool reaches each button of the app. apiroutes.test.ts checks the two lists.
   const mods = await Promise.all([
     import('./routes/publish.ts'), // before tasks.ts, which reads every POST body under /api/tasks/:id
+    import('./routes/devservers.ts'), // before tasks.ts too
     import('./routes/tasks.ts'),
     import('./routes/system.ts'),
     import('./routes/media.ts'),
@@ -312,6 +315,18 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
           .object({ placeholder: z.string().optional().describe('Hint in the empty field, e.g. "Paste the API error here"') })
           .optional()
           .describe(`Ask for a written answer: the card shows a text field as its main action (options, if any, show below it as suggestions). Use it for open questions: paste something, a name, a value, an explanation, or when you have no good options to offer. A card without options and commands always gets the field.`),
+        fields: z
+          .array(
+            z.object({
+              label: z.string().describe('What to fill in, short, e.g. "VAT ID" or "Code from the SMS"'),
+              placeholder: z.string().optional().describe('Hint in the empty field, e.g. "DE123456789"'),
+              value: z.string().optional().describe('A value you suggest; the person can change it'),
+              kind: z.enum(['text', 'long', 'code']).optional().describe('"text" (default) one line, "long" several lines, "code" a short code from a device (SMS, 2FA, a pairing code): large, sends on Enter'),
+            }),
+          )
+          .max(8)
+          .optional()
+          .describe(`Values only ${n} has, asked as a small form in the card (one Send for all); you get one message with "label: value" per line. Never for passwords or keys: those go through a \`secret\` command.`),
         links: z.array(linkSchema).optional().describe(`Pages ${n} needs: localhost/staging/production, PR, docs, dashboards. ${PREVIEW_LINKS(n)}`),
         commands: z
           .array(
@@ -366,6 +381,12 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
           refusedNoCommand.set(taskId, args.question);
           return text(hidden, true);
         }
+        // The card leaves out a link or code the chat text above it names: once per question (the agent may resend it).
+        const missing = leftOutOfCard(getEvents(taskId), args as Parameters<typeof leftOutOfCard>[1]);
+        if (missing.length && refusedLeftOut.get(taskId) !== args.question) {
+          refusedLeftOut.set(taskId, args.question);
+          return text(leftOutText(missing, n), true);
+        }
         const media = await cardMedia(taskId, args.media ?? []);
         if (typeof media === 'string') return text(`${media} Call ask_user again.`, true);
         // The same question again while its card is still open and unanswered (a model that ignores "End your turn now"
@@ -392,6 +413,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
           ...(args.more?.length && args.options?.length ? { more: args.more.map((q) => ({ question: q.question, options: q.options as Option[], ...(q.multi ? { multi: true } : {}) })) } : {}),
           ...(args.offer && args.options?.length ? { offer: true } : {}),
           ...(args.input ? { input: { ...(args.input.placeholder ? { placeholder: args.input.placeholder } : {}) } } : {}),
+          ...(args.fields?.length ? { fields: args.fields.map((f) => ({ label: f.label, ...(f.placeholder ? { placeholder: f.placeholder } : {}), ...(f.value ? { value: f.value } : {}), ...(f.kind && f.kind !== 'text' ? { kind: f.kind } : {}) })) } : {}),
           links: (args.links ?? []) as Link[],
           commands: ((args.commands ?? []) as (Command & { where?: string })[]).map(({ where, ...c }) => (where === 'mac' ? { ...c, where: 'mac' as const } : c)),
           media,

@@ -48,7 +48,7 @@ import { mayUse } from '../serveraccounts.ts';
 import { providerShares } from '../providersharing.ts';
 import { getPerson, isMultiplayer, listPeople } from '../people.ts';
 import { deleteProviderKey, writeProviderKey } from '../tokenstore.ts';
-import { setLocalKey } from '../providers.ts';
+import { dropModels, setLocalKey } from '../providers.ts';
 import { openTerminal } from '../terminal.ts';
 import { autoStart, invalidateClaudeLogin, subscriptionsFor } from '../modelready.ts';
 import { asPerson, getSettings, saveSettings } from '../settings.ts';
@@ -79,7 +79,7 @@ const withLimit = (st: ProviderStatus, person: string | null | undefined): Provi
   const limitedUntil = providerLimitedUntil(person, st.id);
   const email = st.email ?? providerEmail(getSettings(person).providerEmails?.[st.id]);
   const viewer = person && mp() && st.kind !== 'claude' ? getPerson(person) : undefined;
-  if (viewer && st.ready) providerShares.observe(st.id, viewer.id, email);
+  if (viewer && st.ready && !st.sharedFrom) providerShares.observe(st.id, viewer.id, email);
   return { ...st, ...(viewer ? { accountGrants: providerShares.list(st.id, viewer, listPeople()), accountOrder: getSettings(viewer.id).providerAccountOrder?.[st.id] ?? [] } : {}), ...(email ? { email, emailReported: !!st.email } : {}), ...(limitedUntil ? { limitedUntil } : {}) };
 };
 
@@ -322,6 +322,7 @@ export function register(router: Router) {
           if (!Array.isArray(body.order) || !body.order.every((id) => typeof id === 'string' && ids.has(id)))
             return json(res, 400, { error: 'Order must contain accessible account ids.' });
           saveSettings({ providerAccountOrder: { ...orders, [p.id]: [...new Set(body.order as string[])] } }, viewer.id);
+          refreshSignInModels(p, viewer.id);
           return json(res, 200, { ok: true });
         }
         const selected = await providerShares.select(p.id, viewer, listPeople, orders[p.id] ?? [], typeof body.pin === 'string' ? body.pin : null, async (account) => {
@@ -339,6 +340,7 @@ export function register(router: Router) {
         const editor = getPerson(ctx.person)!;
         try {
           providerShares.change(p.id, String(body.accountId ?? ''), editor, listPeople(), body);
+          dropModels(p.id);
           return json(res, 200, { ok: true });
         } catch (e) {
           return json(res, 400, { error: (e as Error).message });

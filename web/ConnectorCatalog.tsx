@@ -6,7 +6,8 @@
 import { useState, type RefObject } from "react";
 import { CATALOG, CATALOG_GROUPS, HOW_TEXT, connectedAs, logoOf, type CatalogEntry, type CatalogGroup } from "./connectorCatalog.ts";
 import { I } from "./icons.tsx";
-import { Badge, Select } from "./ui.tsx";
+import { Badge, Select, Button, Kbd } from "./ui.tsx";
+import { Input } from "./components/ui/input.tsx";
 import { useT } from "./i18n.ts";
 
 /** A key the page asks for right after Connect (a connector that waits for its API key). */
@@ -76,9 +77,9 @@ export function ConnectorCatalog({
         </span>
       );
     return (
-      <button type="button" className="btn sm primary cc-connect" disabled={!!busy} onClick={() => onConnect(e)} data-tip={tr(HOW_TEXT[e.how])}>
+      <Button busy={busy === e.id} variant="primary" size="sm" className="cc-connect" disabled={!!busy} onClick={() => onConnect(e)} tip={tr(HOW_TEXT[e.how])}>
         {busy === e.id ? (e.how === "login" ? tr("Signing in…") : tr("Connecting…")) : tr("Connect")}
-      </button>
+      </Button>
     );
   };
   const keyRow = (e: CatalogEntry) =>
@@ -88,7 +89,7 @@ export function ConnectorCatalog({
           {keyAsk.help ? tr(keyAsk.help) : tr("Paste the {name} API key.", { name: e.title })} {tr("It goes into your key store; it never shows again.")}
         </span>
         <span className="cc-key-row">
-          <input
+          <Input
             type="password"
             className="plain"
             autoFocus
@@ -99,12 +100,12 @@ export function ConnectorCatalog({
             autoComplete="off"
             aria-label={keyAsk.key}
           />
-          <button type="button" className="btn sm ghost" onClick={onKeyCancel}>
+          <Button variant="ghost" size="sm" onClick={onKeyCancel}>
             {tr("Later")}
-          </button>
-          <button type="button" className="btn sm primary" disabled={!value} onClick={() => (onKey?.(value), setValue(""))}>
-            {tr("Save")} <kbd>↵</kbd>
-          </button>
+          </Button>
+          <Button variant="primary" size="sm" disabled={!value} onClick={() => (onKey?.(value), setValue(""))}>
+            {tr("Save")} <Kbd>↵</Kbd>
+          </Button>
         </span>
       </div>
     );
@@ -126,9 +127,9 @@ export function ConnectorCatalog({
         <div className={`cc-note ${rowNote.ok ? "ok" : "bad"}`} role="status">
           <span>{rowNote.text}</span>
           {rowNote.agent && (
-            <button type="button" className="btn sm" onClick={rowNote.agent} data-tip={tr("A Taskdesk task connects it for you")}>
+            <Button size="sm" onClick={rowNote.agent} tip={tr("A Taskdesk task connects it for you")}>
               {tr("Let an agent do it")}
-            </button>
+            </Button>
           )}
         </div>
       )}
@@ -147,9 +148,10 @@ export function ConnectorCatalog({
         <div className="mgroup-head">{tr("Connect a service")}</div>
       </div>
       <div className="cc-bar">
-        <label className="cc-search">
+        <div className="cc-search" onMouseDown={(e) => e.target === e.currentTarget && (e.preventDefault(), e.currentTarget.querySelector("input")?.focus())}>
           <I.search />
-          <input
+          <Input
+            bare
             ref={searchRef}
             value={q}
             onChange={(e) => setQ(e.target.value)}
@@ -161,7 +163,7 @@ export function ConnectorCatalog({
             aria-label={tr("Search services")}
             spellCheck={false}
           />
-        </label>
+        </div>
         <Select
           className="cc-group-pick"
           value={group}
@@ -200,9 +202,9 @@ export function ConnectorCatalog({
         <div className="cc-more">
           {!shown.length && <span>{tr("No service in the list matches.")}</span>}
           {onSearchAll && (
-            <button type="button" className="btn sm" onClick={searchAll}>
-              {isUrl ? tr("Add this URL") : tr("Search all connectors for “{q}”", { q: q.trim() })} <kbd>↵</kbd>
-            </button>
+            <Button size="sm" onClick={searchAll}>
+              {isUrl ? tr("Add this URL") : tr("Search all connectors for “{q}”", { q: q.trim() })} <Kbd>↵</Kbd>
+            </Button>
           )}
         </div>
       )}

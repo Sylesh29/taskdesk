@@ -8,7 +8,8 @@ import { api, type SpeechCloudId, type SpeechPrefs, type SpeechStatus, type Spee
 import { micErrorHere, Recorder } from "./voice.ts";
 import { langLocale, useLang, useT } from "./i18n.ts";
 import { SetGroup, SetRow, SetSwitch, SetTitle } from "./Settings.tsx";
-import { Badge, Button, Dialog, IconButton, Notice, Select, Spinner, type SelectOption } from "./ui.tsx";
+import { Badge, Button, Dialog, IconButton, Notice, Select, SkeletonRows, Switch, type SelectOption } from "./ui.tsx";
+import { Input } from "./components/ui/input.tsx";
 import { Embedded } from "./surface.tsx";
 import { I } from "./icons.tsx";
 import { Logo } from "./Logo.tsx";
@@ -111,7 +112,7 @@ export function VoicePage({ flash, server }: { flash: (text: string) => void; se
   };
 
   if (error && !s) return <Notice tone="danger">{error}</Notice>;
-  if (!s) return <Spinner label={tr("Loading")} />;
+  if (!s) return <SkeletonRows rows={4} label={tr("Loading")} />;
   const p = s.prefs;
   const here = server ? tr("On this server") : tr("On this computer");
   // The local models worth offering: the catalog's three picks for your languages, the downloaded ones and the one in use.
@@ -447,7 +448,7 @@ function Microphones() {
 
 /** A switch on the right of a row with a description (SetSwitch has no description line). */
 function Toggle({ on, label, onChange }: { on: boolean; label: string; onChange: (on: boolean) => void }) {
-  return <input type="checkbox" role="switch" className="switch" aria-label={label} checked={on} onChange={(e) => onChange(e.target.checked)} />;
+  return <Switch aria-label={label} checked={on} onCheckedChange={onChange} />;
 }
 
 function CloudRows({ s, p, cloud, save, reload, flash }: { s: SpeechStatus; p: SpeechPrefs; cloud: SpeechStatus["cloud"][number]; save: (patch: Partial<SpeechPrefs>) => Promise<void>; reload: () => Promise<unknown>; flash: (t: string) => void }) {
@@ -459,7 +460,7 @@ function CloudRows({ s, p, cloud, save, reload, flash }: { s: SpeechStatus; p: S
     <>
       {cloud.id === "custom" && (
         <SetRow label={tr("Address")} sub={tr("An OpenAI-compatible speech-to-text server, e.g. http://localhost:8000/v1")}>
-          <input className="set-input" value={url} placeholder="http://localhost:8000/v1" onChange={(e) => setUrl(e.target.value)} onBlur={() => url !== (p.cloud?.url ?? "") && void save({ cloud: { provider: cloud.id, url } })} aria-label={tr("Address")} />
+          <Input className="set-input" value={url} placeholder="http://localhost:8000/v1" onChange={(e) => setUrl(e.target.value)} onBlur={() => url !== (p.cloud?.url ?? "") && void save({ cloud: { provider: cloud.id, url } })} aria-label={tr("Address")} />
         </SetRow>
       )}
       {cloud.id === "gemini" && (
@@ -559,7 +560,7 @@ function KeyDialog({ cloud, url, picking = false, onClose, onDone }: { cloud: Sp
         <h2>{cloud.hasKey ? tr("Change {name} key", { name: cloud.label }) : tr("Add {name} key", { name: cloud.label })}</h2>
         <p className="dialog-lede">{picking ? tr("{name} needs your API key. Taskdesk tries it with one second of quiet audio and switches to {name} only when {name} takes it.", { name: cloud.label }) : tr("Taskdesk tries the key with one second of quiet audio and saves it only when {name} takes it.", { name: cloud.label })}</p>
         <KeyPageLink id={cloud.id} name={cloud.label} />
-        <input
+        <Input
           className="set-input speech-key-input"
           type="password"
           autoComplete="off"
@@ -578,7 +579,7 @@ function KeyDialog({ cloud, url, picking = false, onClose, onDone }: { cloud: Sp
         )}
         <div className="dialog-bar">
           {cloud.hasKey && (
-            <Button variant="ghost" size="sm" disabled={!!busy} onClick={() => void run("")}>
+            <Button busy={busy === "remove"} variant="ghost" size="sm" disabled={!!busy} onClick={() => void run("")}>
               {busy === "remove" ? tr("Removing…") : tr("Remove key")}
             </Button>
           )}
@@ -586,14 +587,8 @@ function KeyDialog({ cloud, url, picking = false, onClose, onDone }: { cloud: Sp
           <Button size="sm" variant="ghost" disabled={!!busy} onClick={onClose} kbd="esc">
             {tr("Cancel")}
           </Button>
-          <Button type="submit" size="sm" variant="primary" disabled={!key.trim() || !!busy} kbd="↵">
-            {busy === "check" ? (
-              <>
-                <Spinner size="sm" label={tr("Checking…")} /> {tr("Checking…")}
-              </>
-            ) : (
-              picking ? tr("Check and use") : tr("Check and save")
-            )}
+          <Button type="submit" size="sm" variant="primary" disabled={!key.trim() || (!!busy && busy !== "check")} busy={busy === "check"} kbd="↵">
+            {busy === "check" ? tr("Checking…") : picking ? tr("Check and use") : tr("Check and save")}
           </Button>
         </div>
       </form>
@@ -673,8 +668,7 @@ function TestRow({ onMac, cleanup }: { onMac: boolean; cleanup: boolean }) {
             </Button>
           </span>
         ) : (
-          <Button size="sm" disabled={state === "working"} onClick={() => void start()}>
-            {state === "working" ? <Spinner /> : <I.mic />}
+          <Button size="sm" busy={state === "working"} icon={<I.mic />} onClick={() => void start()}>
             {state === "working" ? tr("Transcribing…") : tr("Record")}
           </Button>
         )}
@@ -847,7 +841,7 @@ function Dictionary({ p, save }: { p: SpeechPrefs; save: (patch: Partial<SpeechP
           add();
         }}
       >
-        <input className="set-input" value={term} placeholder={tr("Add a word or name")} aria-label={tr("Add a word or name")} onChange={(e) => setTerm(e.target.value)} />
+        <Input className="set-input" value={term} placeholder={tr("Add a word or name")} aria-label={tr("Add a word or name")} onChange={(e) => setTerm(e.target.value)} />
         <Button type="submit" size="sm" disabled={!term.trim()}>
           {tr("Add")}
         </Button>

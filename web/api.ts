@@ -1,4 +1,5 @@
 import type { Reaction } from './reactions.ts';
+import type { DevServerList, DevServerStart } from './devservers.ts';
 import type { OptionDescriptor, Traits } from './modeloptions.ts';
 import { serverText, t as tr } from './i18n.ts';
 // Client side of the Taskdesk service.
@@ -125,7 +126,7 @@ export type Task = {
   /** Multiplayer: the person the task belongs to; absent in single-user mode. */
   owner?: string;
   /** Multiplayer: a Bot its owner offered to someone on its team (server/handover.ts). */
-  ownerOffer?: { to: string; from: string; at: number } | null;
+  ownerOffer?: { to: string; from: string; at: number; taken?: boolean; bot?: boolean } | null;
   /** Multiplayer: people who follow a task a Bot started (its manager and team; server store.ts). */
   followers?: string[];
   /** Multiplayer: who started the task. */
@@ -243,6 +244,7 @@ export type ProviderAccountGrant = { id: string; source: string; owner: string; 
 export type ProviderStatus = {
   accountGrants?: ProviderAccountGrant[];
   accountOrder?: string[];
+  sharedFrom?: string;
   email?: string;
   emailReported?: boolean;
   id: string;
@@ -323,11 +325,14 @@ export type MailDelivery = 'live' | 'woke' | 'queued' | 'refused';
 /** Where a user message sits in the Claude Code session (server/store.ts): set once it went in; `queued` while the agent has not read it. */
 export type SessionRef = { uuid?: string; parentUuid?: string | null; sessionId?: string; queued?: boolean; /** Send now was pressed: the agent's step is stopping, it reads this at once */ sendingNow?: boolean; /** web only: shown at once, the service does not have it yet */ local?: true; /** web only, with `local`: `sent` the service answered OK (its copy is on the way), `failed` it did not get through (Retry) (unsent.ts) */ sendState?: 'sent' | 'failed' };
 export type Act = 'split' | 'kept' | 'merge' | 'closed' | 'account' | 'provider' | 'place' | 'schedule' | 'unschedule' | 'remind' | 'unremind' | 'reminded' | 'archive' | 'unarchive' | 'reply' | 'stop' | 'resume' | 'rename' | 'access' | 'report' | 'priority' | 'page' | 'widget';
+/** One field of a card's form (ask_user `fields`). */
+export type CardField = { label: string; placeholder?: string; value?: string; kind?: 'long' | 'code' };
+
 export type ChatEvent = { id: string; at: number; hidden?: 'rewound' | 'cancelled' | 'replaced'; /** emoji reactions (reactions.ts) */ reactions?: Reaction[] } & (
   | ({ kind: 'user'; text: string; codexPosition?: { threadId: string; parentId?: string; turnId?: string }; by: UserBy; mode: 'wait' | 'continue'; person?: string; fromTask?: string; fromOwner?: string; hop?: number; explain?: boolean; /** the turn it started only answered a question (server runner.ts): the done card stays open */ asks?: boolean; /** Taskdesk's note of a person's act that hands this task new work (a merge): moves on like the person's own message (dock.ts movesOn) */ handover?: boolean; /** a voice message (server/voice.ts): text is the typed part plus the transcript once ready */ voice?: VoiceMeta } & SessionRef)
   | { kind: 'assistant'; text: string }
   | { kind: 'tool'; name: string; summary: string; input: string; result?: string; isError?: boolean; file?: string; added?: number; removed?: number }
-  | { kind: 'ask'; question: string; context?: string; options: Option[]; /** the person may tick several options (else one choice) */ multi?: boolean; /** more questions on the same card, one page each (multiask.ts) */ more?: { question: string; options: Option[]; multi?: boolean }[]; /** a small next-step box: one action and Not now (ask_user `offer`) */ offer?: boolean; /** the card asks for a written answer: a text field first, options below */ input?: { placeholder?: string }; links: Link[]; commands: Command[]; media?: string[]; answered?: boolean; /** server mode: a sign-in page for the server browser */ browser?: string; /** a passkey OK on a page of another site (server/approval.ts): opens in-app, closes by itself */ approval?: { url: string; label?: string; check?: string; done?: number; /** when the site's request ends (ms) */ expires?: number; /** when Taskdesk saw it end: the page has nothing to approve any more */ expired?: number }; /** a merge or split card: only its buttons answer it */ proposal?: { kind: 'merge' | 'split' | 'move' | 'mac' | 'budget' | 'bug'; report?: string; /** split: the new task's title and brief */ title?: string; brief?: string }; /** the agent closed it (close_question, a done report): why */ closed?: string; /** Mac commands approved but not done yet (by index) */ mac?: Record<number, { state: 'queued' | 'running'; by: string }> }
+  | { kind: 'ask'; question: string; context?: string; options: Option[]; /** the person may tick several options (else one choice) */ multi?: boolean; /** more questions on the same card, one page each (multiask.ts) */ more?: { question: string; options: Option[]; multi?: boolean }[]; /** a small next-step box: one action and Not now (ask_user `offer`) */ offer?: boolean; /** the card asks for a written answer: a text field first, options below */ input?: { placeholder?: string }; /** a small form in the card: values only the person has (ask_user `fields`) */ fields?: CardField[]; links: Link[]; commands: Command[]; media?: string[]; answered?: boolean; /** server mode: a sign-in page for the server browser */ browser?: string; /** a passkey OK on a page of another site (server/approval.ts): opens in-app, closes by itself */ approval?: { url: string; label?: string; check?: string; done?: number; /** when the site's request ends (ms) */ expires?: number; /** when Taskdesk saw it end: the page has nothing to approve any more */ expired?: number }; /** a merge or split card: only its buttons answer it */ proposal?: { kind: 'merge' | 'split' | 'move' | 'mac' | 'budget' | 'bug'; report?: string; /** split: the new task's title and brief */ title?: string; brief?: string }; /** the agent closed it (close_question, a done report): why */ closed?: string; /** Mac commands approved but not done yet (by index) */ mac?: Record<number, { state: 'queued' | 'running'; by: string }> }
   | { kind: 'done'; summary: string; links: Link[]; media?: string[]; nextSteps?: NextStep[]; todos?: Todo[]; chosen?: number; chosenMany?: number[]; newTaskIds?: string[]; newTaskId?: string }
   | { kind: 'orchestrator'; action: 'continue' | 'answer' | 'escalate'; text: string; reason?: string }
   | { kind: 'command'; label: string; command: string; exitCode: number | null; secret?: boolean; output?: string; askId?: string; index?: number; where?: 'mac'; approvedBy?: string }
@@ -588,6 +593,12 @@ const rawApi = {
   events: (id: string) => call<unknown>('GET', `/api/tasks/${id}/events`, undefined, EVENTS_TIMEOUT_MS).then((v) => asList<ChatEvent>(v, 'chat events')),
   retroEpisodes: (since: string) => call<{ metrics: Record<string, unknown>; episodes: Record<string, unknown>[] }>('GET', `/api/retro/episodes?since=${encodeURIComponent(since)}`),
   info: (id: string) => call<GitInfo>('GET', `/api/tasks/${id}/info`),
+  // Dev servers of the task's .claude/launch.json (server/devservers.ts, docs/devservers.md): Taskdesk runs them.
+  devServers: (id: string) => call<DevServerList>('GET', `/api/tasks/${id}/devservers`),
+  devServerStart: (id: string, name: string) => call<DevServerStart>('POST', `/api/tasks/${id}/devservers/${encodeURIComponent(name)}/start`, {}, 60_000),
+  devServerRestart: (id: string, name: string) => call<DevServerStart>('POST', `/api/tasks/${id}/devservers/${encodeURIComponent(name)}/restart`, {}, 60_000),
+  devServerStop: (id: string, name: string) => call<{ ok: boolean }>('POST', `/api/tasks/${id}/devservers/${encodeURIComponent(name)}/stop`, {}),
+  devServerLogs: (id: string, name: string) => call<{ name: string; log: string }>('GET', `/api/tasks/${id}/devservers/${encodeURIComponent(name)}/logs`),
   // The side pane (SidePane.tsx): the task folder's files and git changes, read and saved as the task's owner.
   files: (id: string, path: string) => call<FileList | FileText>('GET', `/api/tasks/${id}/files?path=${encodeURIComponent(path)}`),
   changes: (id: string) => call<Changes>('GET', `/api/tasks/${id}/changes`),
@@ -694,7 +705,7 @@ const rawApi = {
    *  level (0 watch and tell, 1 propose, 2 merge on green, 3 deploy), metric (the Bot's own status line). */
   setBot: (id: string, bot: { name?: string; face?: string; job?: string; company?: string; unit?: string; budget?: number; level?: number; metric?: string; team?: string[]; manager?: string | null; notify?: 'manager' | 'team'; owner?: string }) => call<{ ok: boolean; bot: Bot }>('POST', `/api/tasks/${id}/bot`, bot),
   /** The task is no longer a Bot (its workflow stays). */
-  takeBot: (id: string, no = false) => call<{ ok: boolean }>('POST', `/api/tasks/${id}/take-bot`, no ? { no: true } : {}),
+  takeBot: (id: string, no = false) => call<{ ok: boolean; waits?: boolean }>('POST', `/api/tasks/${id}/take-bot`, no ? { no: true } : {}),
   endBot: (id: string) => call<{ ok: boolean }>('POST', `/api/tasks/${id}/bot`, { off: true }),
   unscheduleJob: (id: string, jobId: string) => call('POST', `/api/tasks/${id}/unschedule`, { jobId }),
   resumeJob: (id: string, jobId: string) => call('POST', `/api/tasks/${id}/resume-job`, { jobId }),
@@ -755,6 +766,8 @@ const rawApi = {
   inboxOutRestore: (id: string) => call<{ item: import('./sendlater.ts').OutItem; thread?: InboxThread }>('POST', `/api/inbox/outbox/${encodeURIComponent(id)}/restore`),
   inboxFollowUpCancel: (id: string) => call<{ followup: import('./sendlater.ts').FollowUp }>('POST', `/api/inbox/outbox/followups/${encodeURIComponent(id)}/cancel`),
   inboxUndoWindow: (undoSeconds: number) => call<{ undoSeconds: import('./sendlater.ts').UndoSeconds }>('POST', '/api/inbox/outbox/settings', { undoSeconds }),
+  // The calendar pane (0, InboxCalendar.tsx): one day's agenda of every Google account of the Inbox. Read only.
+  inboxCalendar: (day: string, tz: string, fresh = false) => call<import('./inboxcalendar.ts').Agenda>('GET', `/api/inbox/calendar?day=${encodeURIComponent(day)}&tz=${encodeURIComponent(tz)}${fresh ? '&fresh=1' : ''}`),
   inboxContacts: () => call<{ contacts: import('./mailcompose.ts').Contact[] }>('GET', '/api/inbox/contacts'),
   inboxCompose: (mail: { key?: string; source: string; to: string; cc?: string; bcc?: string; subject?: string; text: string }) => call<{ ok: boolean; messageId?: string; url?: string; to?: string[]; thread?: InboxThread }>('POST', '/api/inbox/compose', mail),
   // Snippets (docs/inbox.md "Snippets", web/Snippets.tsx): the person's saved texts, inserted in any compose with ⌘; or ";name".

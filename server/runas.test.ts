@@ -132,6 +132,13 @@ test('runAs refuses bad input before anything runs', () => {
   assert.throws(() => runAs(person, 'git', [], { ...ok, secrets: { AWS_SECRET: 'x' } }), /not allowed/);
   assert.throws(() => runAs(person, 'git', [], { ...ok, secrets: { GH_TOKEN: 'a\nB=c' } }), /newline/);
   assert.throws(() => runAs(person, 'git', [], { ...ok, secrets: { GH_TOKEN: '' } }), /empty/);
+  assert.throws(() => runAs(person, 'git', [], { ...ok, sharedFrom: 'td-bob' }), /sharedFrom/);
+  assert.throws(() => runAs(person, 'claude', [], { ...ok, sharedFrom: 'td-bob' }), /sharedFrom/);
+  assert.throws(() => runAs(person, 'agy', [], { ...ok, sharedFrom: 'root' }), /sharedFrom/);
+  const agyShared = runAsCommand(person, 'agy', ['acp'], { cwd: '/tmp', unit: 'td-x', sharedFrom: 'td-bob' });
+  assert.deepEqual(agyShared.args.slice(-4), ['--shared-from', 'td-bob', '--', 'acp']);
+  const codexShared = runAsCommand(person, 'codex', ['exec'], { cwd: '/tmp', unit: 'td-x', sharedFrom: 'td-bob' });
+  assert.deepEqual(codexShared.args.slice(-4), ['--shared-from', 'td-bob', '--', 'exec']);
 });
 
 test('stopRunAs calls the wrapper; kill() on a runAs process stops its unit', async () => {

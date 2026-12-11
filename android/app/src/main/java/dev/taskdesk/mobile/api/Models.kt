@@ -121,6 +121,10 @@ data class TaskItem(
     val reportId: String? get() = (report as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content
 }
 @Serializable data class InputField(val placeholder: String? = null)
+/** One box of a card's form (`fields` of ask_user): kind "long" is several lines, "code" a one-time code. */
+@Serializable data class CardFieldItem(val label: String, val placeholder: String? = null, val value: String? = null, val kind: String? = null)
+/** One more question on a card (ask_user `more`): one page each, answered together (MultiAsk.kt). */
+@Serializable data class AskPage(val question: String = "", val options: List<Option> = emptyList(), val multi: Boolean? = null)
 @Serializable data class VoiceMeta(val state: String? = null, val id: String? = null, val seconds: Double? = null, /** why it failed; "Cancelled" after Cancel (server voice.ts) */ val error: String? = null)
 
 /** One row of a task's chat (server/store.ts `ChatEvent`; tools come slim from the phone listener). */
@@ -140,7 +144,10 @@ data class ChatEvent(
     val closed: String? = null,
     val deciding: Boolean? = null,
     val multi: Boolean? = null,
+    /** More questions on the same card (ask_user `more`), shown as pages (MultiAsk.kt, ui/Cards.kt). */
+    val more: List<AskPage>? = null,
     val input: InputField? = null,
+    val fields: List<CardFieldItem>? = null,
     val links: List<Link>? = null,
     val commands: List<Command>? = null,
     val browser: String? = null,

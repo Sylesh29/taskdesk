@@ -5,13 +5,17 @@
 // - BotTiles: the stat tiles on top of a Bot's chat (outcome, shipped, budget, wake-ups).
 // - HireBot.tsx (⇧N): Hire a Bot, from a blank Bot or a template. BotSettings (⇧G on a Bot): name, face, job, budget, level, end.
 import { Fragment, useEffect, useState, type ReactNode } from "react";
+import { inOverlay } from "./typing.ts";
 import { uiLocale, t, useT, useTN, whenAt } from "./i18n.ts";
 import { api, type BotStats, type Task } from "./api.ts";
 import { quiet, record } from "./undo.ts";
 import { I } from "./icons.tsx";
 import { SideHide } from "./SideHide.tsx";
 import { Avatar } from "./Team.tsx";
-import { Badge, Button, Card, Chip, Dot, InfoTip, Progress, Segmented, Select } from "./ui.tsx";
+import { Badge, Button, Card, Chip, Dot, IconButton, InfoTip, Progress, Segmented, Select } from "./ui.tsx";
+import { Input } from "./components/ui/input.tsx";
+import { Textarea } from "./components/ui/textarea.tsx";
+import { Label } from "./components/ui/label.tsx";
 import { Page } from "./Page.tsx";
 import { BotFace, BotFaceEdit, FacePicker, faceText } from "./BotFace.tsx";
 import { agoText } from "./ago.ts";
@@ -185,15 +189,15 @@ export function BotsSide({ bots: all, selected, board, onBoard, onOpen, onHire, 
           <span>{tr("Bots")}</span>
           {needing > 0 ? <span className="count strong" title={tr("Bots that need you")}>{needing}</span> : bots.length > 0 && <span className="count">{bots.length}</span>}
         </button>
-        <button type="button" className="bots-fold" onClick={fold} aria-expanded={open} aria-label={open ? tr("Fold Bots") : tr("Show the Bots")} data-tip={open ? tr("Fold") : tr("Show the Bots")}>
+        <IconButton size="sm" className="bots-fold" onClick={fold} aria-expanded={open} label={open ? tr("Fold Bots") : tr("Show the Bots")} tip={open ? tr("Fold") : tr("Show the Bots")}>
           <span className={`chev${open ? " down" : ""}`}>
             <I.chevron />
           </span>
-        </button>
+        </IconButton>
         {onHide && <SideHide name={tr("Bots")} onHide={onHide} className="beside-fold" />}
-        <button type="button" className="bots-hire" onClick={onHire} data-tip={tr("Hire a Bot · ⇧N")} aria-label={tr("Hire a Bot")}>
+        <IconButton size="sm" className="bots-hire" onClick={onHire} tip={tr("Hire a Bot · ⇧N")} label={tr("Hire a Bot")}>
           <I.plus />
-        </button>
+        </IconButton>
       </div>
       {open &&
         sideGroups(bots).map((g) => (
@@ -266,18 +270,17 @@ function BotLine({ b, sub, pill, when, money: spend, gear, onOpen, onSettings }:
         <span className="bot-sub">{when}</span>
         <Bar b={b} />
       </span>
-      <button
-        type="button"
-        className="link-btn bot-gear"
-        aria-label={gear}
-        data-tip={gear}
+      <IconButton
+        size="sm"
+        className="bot-gear"
+        label={gear}
         onClick={(e) => {
           e.stopPropagation();
           onSettings();
         }}
       >
         <I.gear />
-      </button>
+      </IconButton>
     </div>
   );
 }
@@ -512,9 +515,9 @@ export function BotTiles({ b, now, onSettings }: { b: BotStats; now: number; onS
         {tile(tr("Messages · this week"), `${wa.fromYou + wa.fromAssistant}`, `${tr("{you} from you · {it} from it", { you: wa.fromYou, it: wa.fromAssistant })}${wa.lastAt ? ` · ${tr("last {when}", { when: agoText(wa.lastAt, now) })}` : ""}`)}
         {tile(tr("Routines"), `${wa.routines.length}`, next ? tr("next: {what} {when}", { what: next.what.slice(0, 40), when: whenAt(next.nextRunAt!, now) }) : tr("none scheduled"))}
         {tile(tr("Claude use · this week"), money(b.aiCost), tr("information only"))}
-        <button type="button" className="link-btn bot-tiles-gear" onClick={onSettings} aria-label={tr("Messenger settings")} data-tip={via.includes("WhatsApp") || !via.length ? tr("WhatsApp settings · ⇧H") : tr("{name} settings", { name: via[0] })}>
+        <IconButton size="sm" className="bot-tiles-gear" onClick={onSettings} label={tr("Messenger settings")} tip={via.includes("WhatsApp") || !via.length ? tr("WhatsApp settings · ⇧H") : tr("{name} settings", { name: via[0] })}>
           <I.gear />
-        </button>
+        </IconButton>
       </div>
     );
   }
@@ -539,9 +542,9 @@ export function BotTiles({ b, now, onSettings }: { b: BotStats; now: number; onS
           {b.tally?.checks ? `${tr("{checks} checks · {runs} runs · {quiet} quiet", { checks: b.tally.checks, runs: b.tally.runs, quiet: b.tally.quiet })} · ` : b.lastWake ? `${tr("last {when}", { when: agoText(b.lastWake, now) })} · ` : ""}{tr("level {n} {name}", { n: b.bot.level, name: tr(LEVELS[b.bot.level]) })}
         </>,
       )}
-      <button type="button" className="link-btn bot-tiles-gear" onClick={onSettings} data-tip={tr("Bot settings · ⇧G")} aria-label={tr("Bot settings")}>
+      <IconButton size="sm" className="bot-tiles-gear" onClick={onSettings} tip={tr("Bot settings · ⇧G")} label={tr("Bot settings")}>
         <I.gear />
-      </button>
+      </IconButton>
     </div>
   );
 }
@@ -550,7 +553,7 @@ export function BotTiles({ b, now, onSettings }: { b: BotStats; now: number; onS
 function useEsc(onClose: () => void) {
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
+      if (e.key === "Escape" && !inOverlay(e)) {
         e.preventDefault();
         e.stopImmediatePropagation();
         onClose();
@@ -595,14 +598,26 @@ function TakeOver({ task, flash, onClose }: { task: Task; flash: (m: string) => 
   const act = async (no: boolean) => {
     setBusy(true);
     try {
-      await api.takeBot(task.id, no);
-      flash(no ? tr("Said no: it stays with {name}.", { name: personName(task.owner) }) : `${faceText(task.bot!.face)} ${tr("{name} is yours now.", { name: task.bot!.name })}`.trim());
+      const r = await api.takeBot(task.id, no);
+      flash(no ? tr("Said no: it stays with {name}.", { name: personName(task.owner) }) : r.waits ? tr("{name} works right now: it is yours as soon as this turn ends.", { name: task.bot!.name }) : `${faceText(task.bot!.face)} ${tr("{name} is yours now.", { name: task.bot!.name })}`.trim());
       onClose();
     } catch (e) {
       flash((e as Error).message);
       setBusy(false);
     }
   };
+  if (task.ownerOffer?.taken && task.ownerOffer.bot)
+    return (
+      <div className="bot-team">
+        <span className="bot-team-label">{tr("You took it over")}</span>
+        <span className="bot-hint">{tr("It works right now: it is yours as soon as this turn ends.")}</span>
+        <div className="bot-chips">
+          <Button size="sm" disabled={busy} onClick={() => void act(true)}>
+            {tr("Undo")}
+          </Button>
+        </div>
+      </div>
+    );
   return (
     <div className="bot-team">
       <span className="bot-team-label">{tr("{name} hands this Bot over to you", { name: personName(task.owner) })}</span>
@@ -684,30 +699,30 @@ function Levels({ level, setLevel }: { level: number; setLevel: (l: 0 | 1 | 2 | 
 function Company({ value, set, companies }: { value: string; set: (v: string) => void; companies: string[] }) {
   const tr = useT();
   return (
-    <label className="company" title={tr("Group Bots by company or area on All Bots and in the sidebar")}>
-      {tr("Company")}
-      <input list="bot-companies" value={value} onChange={(e) => set(e.target.value)} placeholder={tr("e.g. Acme")} />
+    <div className="bot-field company" title={tr("Group Bots by company or area on All Bots and in the sidebar")}>
+      <Label htmlFor="bot-company">{tr("Company")}</Label>
+      <Input id="bot-company" list="bot-companies" value={value} onChange={(e) => set(e.target.value)} placeholder={tr("e.g. Acme")} />
       <datalist id="bot-companies">
         {[...companies, "Personal"].map((c) => (
           <option key={c} value={c} />
         ))}
       </datalist>
-    </label>
+    </div>
   );
 }
 /** Its team in the org: free text, "Engineering / Platform" for a subteam, the teams already in use as suggestions. */
 function Unit({ value, set, units }: { value: string; set: (v: string) => void; units: string[] }) {
   const tr = useT();
   return (
-    <label className="company" title={tr("Its team in your org. Use / for a subteam, e.g. Engineering / Platform. All Bots shows each company as a tree of teams.")}>
-      {tr("Team")}
-      <input list="bot-units" value={value} onChange={(e) => set(e.target.value)} placeholder={tr("e.g. Engineering / Platform")} />
+    <div className="bot-field company" title={tr("Its team in your org. Use / for a subteam, e.g. Engineering / Platform. All Bots shows each company as a tree of teams.")}>
+      <Label htmlFor="bot-unit">{tr("Team")}</Label>
+      <Input id="bot-unit" list="bot-units" value={value} onChange={(e) => set(e.target.value)} placeholder={tr("e.g. Engineering / Platform")} />
       <datalist id="bot-units">
         {units.map((u) => (
           <option key={u} value={u} />
         ))}
       </datalist>
-    </label>
+    </div>
   );
 }
 /** The teams in use with every level above them ("Engineering" and "Engineering / Platform"), A-Z. */
@@ -791,23 +806,23 @@ export function BotSettings({ task, companies, units, onClose, flash }: { task: 
         >
           <FacePicker face={face} onPick={setFace} />
           <div className="bot-form-row">
-            <label>
-              {tr("Name")}
-              <input value={name} onChange={(e) => setName(e.target.value)} />
-            </label>
+            <div className="bot-field">
+              <Label htmlFor="bot-name">{tr("Name")}</Label>
+              <Input id="bot-name" value={name} onChange={(e) => setName(e.target.value)} />
+            </div>
             <Company value={company} set={setCompany} companies={companies} />
             <Unit value={unit} set={setUnit} units={units} />
           </div>
-          <label>
-            {tr("Job")}
-            <textarea rows={4} value={job} onChange={(e) => setJob(e.target.value)} />
-          </label>
-          <label className="narrow" title={tr("Real company spend a month (domains, mailboxes, tools). Not its Claude use. Every payment still needs your OK on the phone.")}>
-            {tr("Spend a month (0 = every payment is a card)")}
+          <div className="bot-field">
+            <Label htmlFor="bot-job">{tr("Job")}</Label>
+            <Textarea id="bot-job" rows={4} value={job} onChange={(e) => setJob(e.target.value)} />
+          </div>
+          <div className="bot-field narrow" title={tr("Real company spend a month (domains, mailboxes, tools). Not its Claude use. Every payment still needs your OK on the phone.")}>
+            <Label htmlFor="bot-budget">{tr("Spend a month (0 = every payment is a card)")}</Label>
             <span className="bot-money">
-              $<input type="number" min={0} step={5} value={budget} onChange={(e) => setBudget(Math.max(0, Number(e.target.value) || 0))} />
+              $<Input id="bot-budget" type="number" min={0} step={5} value={budget} onChange={(e) => setBudget(Math.max(0, Number(e.target.value) || 0))} />
             </span>
-          </label>
+          </div>
           <Levels level={level} setLevel={setLevel} />
           {isMultiplayer() && task.owner && task.ownerOffer?.to === myId() && <TakeOver task={task} flash={flash} onClose={onClose} />}
           {isMultiplayer() && task.owner && task.owner === myId() && <Owner was={task.owner} owner={owner} setOwner={setOwner} team={team} />}

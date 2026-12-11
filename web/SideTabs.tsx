@@ -4,8 +4,8 @@
 import type { Task } from "./api.ts";
 import { needsYou, viewOf } from "./view.ts";
 import { rowMark, rowMarkLabel, type RowMark as RowMarkKind } from "./rowstatus.ts";
-import { RowMark } from "./icons.tsx";
-import { CloseX } from "./ui.tsx";
+import { I, RowMark } from "./icons.tsx";
+import { CloseX, IconButton } from "./ui.tsx";
 import { serverText, useT } from "./i18n.ts";
 
 /** A tab's mark, the sidebar rows' rule (rowMark): a check once the chat is done, also a side chat that only ended with
@@ -40,9 +40,9 @@ export function SideTabs({ main, sides, current, onOpen, onNew, onClose }: Props
       {tab(main, false)}
       {sides.map((s) => tab(s, true))}
       {onNew && (
-        <button type="button" className="side-tab-new" onClick={onNew} data-tip={tr("New side chat · N")} aria-label={tr("New side chat")}>
-          +
-        </button>
+        <IconButton size="sm" className="side-tab-new" onClick={onNew} tip={tr("New side chat · N")} label={tr("New side chat")}>
+          <I.plus />
+        </IconButton>
       )}
     </div>
   );

@@ -133,6 +133,18 @@ export const lastAt = (t: Pick<InboxThread, "lastAt" | "updatedAt" | "messages">
 /** Newest first. */
 export const sortThreads = <T extends Pick<InboxThread, "lastAt" | "updatedAt" | "messages">>(ts: T[]): T[] => [...ts].sort((a, b) => lastAt(b) - lastAt(a));
 
+/** The threads the Inbox keeps when it has more than `max` (server/inbox.ts, every save), newest first. Open threads
+ *  (not Done) go first, then by when they were last touched: their newest message or the last change (`updatedAt`).
+ *  An older mail the person opens from the mailbox's search is read in as Done with an old newest message; ranked by
+ *  that message alone it was cut again in the same save once the Inbox was full, and the page said "This conversation
+ *  is gone". */
+export function keptThreads<T extends Pick<InboxThread, "lastAt" | "updatedAt" | "messages" | "state">>(ts: T[], max: number): T[] {
+  if (ts.length <= max) return sortThreads(ts);
+  const touched = (t: T) => Math.max(lastAt(t), t.updatedAt ?? 0);
+  const ranked = [...ts].sort((a, b) => Number(a.state === "done") - Number(b.state === "done") || touched(b) - touched(a));
+  return sortThreads(ranked.slice(0, max));
+}
+
 /** The list's sections, in this order; Done and snoozed threads are in their own view. */
 export const GROUPS: { state: ThreadState; label: string }[] = [
   { state: "needs", label: "Needs you" }, // i18n-ignore: translated where shown

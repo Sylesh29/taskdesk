@@ -298,7 +298,7 @@ fun ChatScreen(
     val folded = dock.card?.let { Cards.cardFolded(it.id, sent = sentAfter, fold = cardFold, opened = cardOpened, openedAt = cardOpenedAt) } ?: false
     val openCards = remember(cards, chatLinks) {
         // An Explain folds the card at once, before the service has the click.
-        CardActions(cards.pick, { id, i -> cardFold = id; cards.explain(id, i) }, cards.remindOption, cards.remindStep, cards.run, cards.next, cards.todo, cards.archive, { url -> if (PreviewTap.of(url, task?.previews.orEmpty()) == PreviewTap.Result.Other) cards.openUrl(url) else chatLinks.openUri(url) }, cards.openBrowser)
+        CardActions(cards.pick, { id, i -> cardFold = id; cards.explain(id, i) }, cards.remindOption, cards.remindStep, cards.run, cards.next, cards.todo, cards.archive, { url -> if (PreviewTap.of(url, task?.previews.orEmpty()) == PreviewTap.Result.Other) cards.openUrl(url) else chatLinks.openUri(url) }, cards.openBrowser, cards.answer)
     }
     val total = rows.size + (if (dock.card != null) 1 else 0)
     // New rows scroll to the end; a fold, an unfold or a turn of the screen (the same rows) keeps where the chat was.

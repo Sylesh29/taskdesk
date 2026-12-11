@@ -16,7 +16,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { DATA_DIR, broadcast } from './store.ts';
-import { AUTO_DEFAULT, cleanLevel, cleanState, MAX_MESSAGES, MAX_THREADS, sortThreads, type AutoDraft, type InboxData, type InboxMessage, type InboxSource, type InboxThread, type SourceSync, type ThreadState } from '../web/inbox-rules.ts';
+import { AUTO_DEFAULT, cleanLevel, cleanState, keptThreads, MAX_MESSAGES, MAX_THREADS, type AutoDraft, type InboxData, type InboxMessage, type InboxSource, type InboxThread, type SourceSync, type ThreadState } from '../web/inbox-rules.ts';
 
 export type { InboxData, InboxMessage, InboxSource, InboxThread } from '../web/inbox-rules.ts';
 import { cleanSplits, type InboxSplit } from '../web/inboxsplits.ts';
@@ -47,7 +47,7 @@ export function readInbox(person: string | null): InboxData {
 }
 
 function save(person: string | null, data: InboxData) {
-  data.threads = sortThreads(data.threads).slice(0, MAX_THREADS);
+  data.threads = keptThreads(data.threads, MAX_THREADS);
   cache.set(key(person), data);
   const file = fileOf(person);
   fs.mkdirSync(path.dirname(file), { recursive: true });

@@ -1,5 +1,5 @@
 // Access to a person's account of a provider. The source stays fixed when ownership changes.
-// Grants cover account discovery. They never select another person's credentials to run a task.
+// Grants govern account discovery and shared execution (auth token copied per run into the member's own unit).
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -53,6 +53,12 @@ export class ProviderAccountSharing {
     return this.read().filter((e) => e.provider === provider && members.has(e.source)
       && (e.owner === COMPANY || members.has(e.owner)) && (mayManage(e, person, 'sharing') || mayUse(e, viewer.id)))
       .map(({ provider: _provider, ...grant }) => grant);
+  }
+
+  /** Usable grants for `viewer` in their preference order (pin/saved order first, then own, then company, then shared). */
+  orderedFor(provider: string, viewer: RegPerson, people: RegPerson[], order: string[] = []): ProviderAccountGrant[] {
+    const usable = this.list(provider, viewer, people).filter((a) => mayUse(a, viewer.id));
+    return orderedAccounts(usable, viewer.id, order, (key) => usable.find((a) => a.id === key));
   }
 
   /** A pin takes precedence; a revoked, missing or unavailable choice falls through. A health check may

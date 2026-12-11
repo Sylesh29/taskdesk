@@ -11,7 +11,7 @@ import { insideHome, isAdmin, personHome } from './authz.ts';
 import { listPlaces } from './places.ts';
 import { MAC_PLACE } from './macplace.ts';
 import { activity, byOf } from './activity.ts';
-import { isRunning } from './runner.ts';
+import { isPlacing, isRunning } from './runner.ts';
 import { botTitle } from './bots.ts';
 import { notifyPerson } from './push.ts';
 import { endTaskApprovals } from './taskapprovals.ts';
@@ -72,7 +72,7 @@ export function handoverCwd(cwd: string, from: string, to: string): string {
 }
 
 /** The person it was offered to takes it: from now on it is fully theirs. */
-export function takeHandover(ctx: Ctx, task: Task): { owner: string; cwd: string; tasks: number; later: number } | Fail {
+export function takeHandover(ctx: Ctx, task: Task): { owner: string; cwd: string; tasks: number; later: number; waits: boolean } | Fail {
   const o = task.ownerOffer;
   if (!o || !task.bot || !task.owner) return fail(400, 'This Bot is not offered to anyone.');
   if (!byHand(ctx) || ctx.person !== o.to) return fail(403, 'Only the person it was offered to takes it over, with their own click.');
@@ -84,9 +84,17 @@ export function takeHandover(ctx: Ctx, task: Task): { owner: string; cwd: string
     updateTask(task.id, { ownerOffer: null });
     return fail(409, 'The offer is out of date: you are no longer on its team.');
   }
-  if (task.busy || isRunning(task.id)) return fail(409, 'It is working now. Take it over when it is idle.');
-  const from = task.owner;
-  const to = o.to;
+  // It works now: the click counts, and it moves when its turn ends (afterTurnHandover), like the tasks it started.
+  if (task.busy || isRunning(task.id) || isPlacing(task.id)) {
+    updateTask(task.id, { ownerOffer: { ...o, taken: true, bot: true } });
+    activity(task.id, 'schedule', `${getPerson(o.to)?.name ?? o.to} takes it over: it moves when this turn ends`, { by: byOf(ctx, task.id) });
+    return { owner: o.to, cwd: task.cwd, tasks: 0, later: 0, waits: true };
+  }
+  return { ...moveBot(task, task.owner, o.to, ctx), waits: false };
+}
+
+/** The Bot and the open tasks it started for the old owner go to the new owner. */
+function moveBot(task: Task, from: string, to: string, ctx: Ctx | null): { owner: string; cwd: string; tasks: number; later: number } {
   const cwd = moveTask(task, from, to, ctx);
   // Bot side: the new owner leaves its team, the old owner leaves it, a manager of theirs is the new owner.
   const now = getTask(task.id)!;
@@ -114,13 +122,18 @@ export function takeHandover(ctx: Ctx, task: Task): { owner: string; cwd: string
   return { owner: to, cwd, tasks: moved, later };
 }
 
-/** After a turn: a task taken over with its Bot while it worked moves now. */
+/** After a turn: a Bot taken over while it worked, or a task taken over with its Bot, moves now. */
 export function afterTurnHandover(taskId: string): void {
   const t = getTask(taskId);
   const o = t?.ownerOffer;
-  if (!t || !o?.taken || t.busy || isRunning(taskId)) return;
+  // A turn that still waits for its place (a message sent as this one ended) runs first, as the old owner.
+  if (!t || !o?.taken || t.busy || isRunning(taskId) || isPlacing(taskId)) return;
   if (t.owner !== o.from) return void updateTask(taskId, { ownerOffer: null });
-  moveTask(t, o.from, o.to, null);
+  // A task that went along with its Bot moves as it is (also when it is a Bot itself); only the Bot taken itself goes on.
+  if (!o.bot || !t.bot) return void moveTask(t, o.from, o.to, null);
+  // A Bot taken over while it worked: still only to someone on its team (the owner may have changed it since).
+  if (!t.bot.team?.includes(o.to)) return void updateTask(taskId, { ownerOffer: null });
+  moveBot(t, o.from, o.to, null);
 }
 
 /** Moves one task to another person: their folder, their user's new sessions; what the old owner approved ends. */

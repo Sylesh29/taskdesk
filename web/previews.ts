@@ -32,3 +32,14 @@ export function previewFailure(url: string, error: string): 'local' | 'stopped' 
 export function restartAsk(p: { url: string; label: string }): string {
   return `The preview "${previewName(p)}" (${p.url}) does not load any more: nothing answers at its address. Please start its server again and open it in the preview.`;
 }
+
+/** The address a preview shows under "not running": host and port of a page, nothing for a task's own files. */
+export function previewAddress(url: string): string {
+  try {
+    const u = new URL(url);
+    if (!/^https?:$/.test(u.protocol) || u.pathname.startsWith('/preview/') && !u.port) return '';
+    return u.port ? `${u.hostname}:${u.port}` : u.hostname;
+  } catch {
+    return '';
+  }
+}

@@ -11,7 +11,8 @@ import { I } from './icons.tsx';
 import { StarTick } from './StarPrompt.tsx';
 import type { TermSpec } from './Terminal.tsx';
 import { TourSignIn } from './TourSignIn.tsx';
-import { Button } from './ui.tsx';
+import { TourMore } from './TourChoice.tsx';
+import { Button, Shimmer } from './ui.tsx';
 import { reserveLoginTab } from './tourSignIn.ts';
 import { useT } from './i18n.ts';
 
@@ -100,7 +101,7 @@ export function ConnectGithub({ onKeys, onLogin }: { onKeys: (on: boolean) => vo
     setShowTerminal(false);
   };
 
-  if (!checked) return <p className="muted">{tr('Checking…')}</p>;
+  if (!checked) return <Shimmer>{tr('Checking…')}</Shimmer>;
   if (login)
     return (
       <ul className="tour-checks">
@@ -139,12 +140,11 @@ export function ConnectGithub({ onKeys, onLogin }: { onKeys: (on: boolean) => vo
         <TourSignIn provider="github" spec={term} tab={tab} terminal={showTerminal} cancel={cancel} onConnected={look} onRetry={reset} />
       )}
       {!term && <StarTick on={star} onChange={setStar} />}
-      <details className="tm-alternatives">
-        <summary>{tr('Other ways to sign in')}</summary>
+      <TourMore summary={tr('Other ways to sign in')}>
         <Button size="sm" disabled={showTerminal} onClick={() => (term ? setShowTerminal(true) : signIn(true))}>
           {tr('Use a terminal')}
         </Button>
-      </details>
+      </TourMore>
       {note && <p className="tm-note">{note}</p>}
     </div>
   );

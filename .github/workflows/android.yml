@@ -22,6 +22,7 @@ on:
       - 'web/issues.cases.json'
       - 'web/plan.cases.json'
       - 'web/quote.cases.json'
+      - 'web/multiask.cases.json'
       - 'web/voicebubble.cases.json'
       - 'web/serverinfo.cases.json'
       - 'web/care.cases.json'

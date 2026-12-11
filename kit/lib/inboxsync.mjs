@@ -1109,6 +1109,48 @@ export async function readMail(a, { fetcher = fetch, dir = CONFIG_DIR } = {}) {
   }
 }
 
+// ---- the calendar pane (docs/inbox.md "Calendar"): one day's events of the account's primary calendar, read only ----
+
+const CALENDAR = 'https://www.googleapis.com/calendar/v3/calendars/primary/events'
+/** Events one read returns at most (a day rarely has more). */
+export const AGENDA_MAX = 100
+const urlsOf = t => [...String(t ?? '').matchAll(/https:\/\/[^\s<>"'()]+/g)].map(m => m[0]).slice(0, 8)
+
+/** The events of a Google account's primary calendar between two instants, trimmed to what the pane shows (no
+ *  description, no attendees: only the web addresses of the description, for its meeting link). Read only.
+ *  {connector, account, from, to} (ISO times) → {ok, events} */
+export async function readAgenda(a, { fetcher = fetch, dir = CONFIG_DIR } = {}) {
+  const c = a.connector ? connectorsOf(dir)[a.connector] : null
+  if (adapterOf({ channel: 'email' }, c) !== 'gmail') return { ok: false, unsupported: true }
+  const from = Date.parse(a.from)
+  const to = Date.parse(a.to)
+  if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from || to - from > 8 * DAY) return { ok: false, error: 'bad time range' }
+  try {
+    const token = await googleToken(c, fetcher, dir)
+    const q = new URLSearchParams({ timeMin: new Date(from).toISOString(), timeMax: new Date(to).toISOString(), singleEvents: 'true', orderBy: 'startTime', maxResults: String(AGENDA_MAX), fields: 'items(id,status,summary,start,end,location,hangoutLink,htmlLink,description,conferenceData/entryPoints,attendees(self,responseStatus))' })
+    const j = await getJson(fetcher, `${CALENDAR}?${q}`, token)
+    const events = (j?.items ?? []).filter(e => e && typeof e.id === 'string').map(e => ({
+      id: e.id,
+      status: e.status,
+      summary: typeof e.summary === 'string' ? e.summary.slice(0, 300) : undefined,
+      start: e.start ? { dateTime: e.start.dateTime, date: e.start.date } : undefined,
+      end: e.end ? { dateTime: e.end.dateTime, date: e.end.date } : undefined,
+      location: typeof e.location === 'string' ? e.location.slice(0, 500) : undefined,
+      hangoutLink: typeof e.hangoutLink === 'string' ? e.hangoutLink : undefined,
+      video: (e.conferenceData?.entryPoints ?? []).filter(p => p?.entryPointType === 'video' && typeof p.uri === 'string').map(p => p.uri).slice(0, 3),
+      urls: urlsOf(e.description),
+      htmlLink: typeof e.htmlLink === 'string' ? e.htmlLink : undefined,
+      self: (e.attendees ?? []).find(x => x?.self)?.responseStatus,
+    }))
+    return { ok: true, events }
+  } catch (e) {
+    const msg = String(e.message ?? e)
+    // A sign-in from before the calendar was part of the connector's scopes.
+    if (e.status === 403 && /insufficient|scope/i.test(msg + (e.reasons ?? []).join(' '))) return { ok: false, error: 'no calendar access: sign in to the connector again' }
+    return { ok: false, error: msg.slice(0, 300) }
+  }
+}
+
 // ---- search: the whole mailbox (the Inbox's search, docs/inbox.md "Search") ----
 
 /** Results one search gives per channel, at most. */
@@ -1230,6 +1272,7 @@ export async function runSync(input, { fetcher = fetch, dir = CONFIG_DIR, now = 
   if (input?.slack) return (await import('./slackview.mjs')).slackView(input.slack, { fetcher, dir })
   if (input?.search) return searchMail(input.search, { fetcher, dir, clock, sleep })
   if (input?.fetch) return fetchThread(input.fetch, { fetcher, dir })
+  if (input?.agenda) return readAgenda(input.agenda, { fetcher, dir })
   const conns = connectorsOf(dir)
   const results = []
   // One deadline for the whole run, so several Gmail accounts together stay within the server's time for the kit.

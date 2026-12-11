@@ -71,4 +71,8 @@ test('a member selects a granted company account with their preferred order and 
   });
   assert.equal(afterRevocation?.id, own.id);
   assert.equal((await choose([company.id], company.id))?.id, own.id);
+  // orderedFor returns usable grants in preference order (shared only when member has no own grant)
+  assert.deepEqual(registry.orderedFor('codex', carol, people).map((a) => a.id), []);
+  registry.change('codex', company.id, admin, people, { sharedWith: ['carol'] });
+  assert.deepEqual(registry.orderedFor('codex', carol, people).map((a) => a.source), [admin.id]);
 });

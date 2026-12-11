@@ -1,0 +1,11 @@
+---
+paths:
+  - "server/devservers.ts"
+  - "server/routes/devservers.ts"
+  - "server/devservers.test.ts"
+  - "web/devservers.ts"
+  - "web/devservers.test.ts"
+  - "deploy/taskdesk-as"
+---
+
+Dev servers (docs/devservers.md is the spec): `server/devservers.ts` runs the servers of a task's `.claude/launch.json` (its folder, else the git top level; `parseLaunch` checks every entry). On a shared server each runs as the task's owner in a `td-dev-<hash>` unit (`devUnit`) through the wrapper's mode `dev` (`deploy/taskdesk-as`: detached like the relay, no `--wait/--pipe`, stdin `/dev/null`, output to the journal, `logs <unit>` reads it; same sandbox as every mode; `wrapperHasDev` in `runas.ts`, an older wrapper answers `unsupported`); the unit outlives a restart of the service. Without people.json: a detached process group (no `TASKDESK_TASK`, so `cleanup.ts` leaves it) with its log in `<data>/devservers/<unit>.log`. The script (`devScript`) quotes every word, exports `env` and `PORT`, on a server first runs `previewCommand()` for the port (best effort). A start waits up to 45 s for the port, else gives back the last log lines. `watchDevServers` (index.ts) stops a task's servers when it is archived or deleted, and at startup the ones of gone tasks. Tasks on another place and incognito tasks: `unsupported`. Registry `<data>/devservers.json`. API `server/routes/devservers.ts` (owner only, action `terminal`; agents through `api`, also in `tools.ts`'s route list), calls in `web/api.ts`. The pane (`web/Artifact.tsx`) matches a page to a configured server (`devServerFor` in `web/devservers.ts`): Start server in the empty state, a failed start's log and Ask the agent to fix it, Restart server in the header (⌥⇧R, `DEV_RESTART`, ⌘K). Agents are told in `server/prompts.ts` to write the file and start servers through the API, and never to stop them when done. Tests `server/devservers.test.ts`, `web/devservers.test.ts`.

@@ -7,8 +7,10 @@
 // with the providers' steps from electron/setupclaim.cjs (CREATE, createSteps) and, first on the provider screen, one
 // prompt for any coding agent (anyPrompt: a server the person has, or a new one at any provider).
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Badge, Button, Dialog } from './ui.tsx';
+import { Badge, Button, Dialog, Skeleton } from './ui.tsx';
 import { I } from './icons.tsx';
+import { Input } from './components/ui/input.tsx';
+import { Label } from './components/ui/label.tsx';
 import { Mascot } from './Mascot.tsx';
 import { TourChoice } from './TourChoice.tsx';
 import { isTyping } from './typing.ts';
@@ -316,9 +318,10 @@ export function WhereFlow({ onHere, warn, setWarn }: { onHere: () => void; warn:
                 joinNow();
               }}
             >
-              <label className="tour-field">
-                <span>{tr('Your server’s join code')}</span>
-                <input
+              <div className="tour-field">
+                <Label htmlFor="tour-join-code">{tr('Your server’s join code')}</Label>
+                <Input
+                  id="tour-join-code"
                   autoFocus
                   value={code}
                   onChange={(e) => {
@@ -330,7 +333,7 @@ export function WhereFlow({ onHere, warn, setWarn }: { onHere: () => void; warn:
                   autoComplete="off"
                   disabled={joining}
                 />
-              </label>
+              </div>
               {joinErr && <p className="tm-note err">{joinErr}</p>}
               <p className="tour-note">{tn('The server’s setup showed it at the end (also in the SSH login message). Lost it? Run {cmd} on the server, or make one in its Settings › Taskdesk network. On a tailnet its https address works too.', { cmd: <code>sudo taskdesk-join</code> })}</p>
             </form>
@@ -341,7 +344,7 @@ export function WhereFlow({ onHere, warn, setWarn }: { onHere: () => void; warn:
               {tr('Back')}
             </Button>
             {opt === 'join' ? (
-              <Button variant="primary" kbd="↵" disabled={!code.trim() || joining} onClick={joinNow}>
+              <Button busy={joining} variant="primary" kbd="↵" disabled={!code.trim() || joining} onClick={joinNow}>
                 {joining ? tr('Joining…') : tr('Join')}
               </Button>
             ) : (
@@ -443,7 +446,7 @@ export function WhereFlow({ onHere, warn, setWarn }: { onHere: () => void; warn:
             <ul className="tour-checks tw-watch">
               {v.steps.map((s) => (
                 <li key={s.id} className={`tour-check tw-${s.status}`}>
-                  <span className="tour-check-mark">{s.status === 'done' ? <I.check /> : s.status === 'running' ? <span className="spin sm" /> : s.status === 'failed' ? '!' : ''}</span>
+                  <span className="tour-check-mark">{s.status === 'done' ? <I.check /> : s.status === 'running' ? <Skeleton shape="circle" /> : s.status === 'failed' ? '!' : ''}</span>
                   <span className="tour-check-text">
                     <b>{serverText(s.label)}</b>
                     {s.id === 'start' && v.server.ip ? (

@@ -701,3 +701,41 @@ test('gmailThread: each message keeps its sender\'s address (New mail\'s recipie
   const t = s.gmailThread({ id: 't1', messages: [msg('m1', 'Jane <Jane@example.com>', 'x'), msg('m2', 'nobody', 'y')] }, 'me@example.com')
   assert.deepEqual(t.messages.map((m) => m.addr ?? null), ['jane@example.com', null])
 })
+
+test('readAgenda: one day of the primary calendar, trimmed (no description, only its links), read only', async () => {
+  fs.writeFileSync(path.join(dir, 'connectors.json'), JSON.stringify({ connectors: {
+    'google-work': { recipe: 'google', type: 'stdio', email: 'me@example.com', env: { USER_GOOGLE_EMAIL: 'me@example.com', WORKSPACE_MCP_CREDENTIALS_DIR: '${TASKDESK_KIT_HOME}/google' } },
+    'slack-acme': { recipe: 'slack', type: 'stdio', env: { SLACK_MCP_XOXP_TOKEN: 'xoxp-test' } },
+  } }))
+  fs.writeFileSync(path.join(dir, 'google', 'me@example.com.json'), JSON.stringify({ token: 'ya29.ok', expiry: '2999-01-01T00:00:00Z', refresh_token: 'r', client_id: 'c', token_uri: 'https://oauth2.googleapis.com/token' }))
+  const calls = []
+  const fetcher = async (url, init = {}) => {
+    const u = new URL(url)
+    calls.push({ method: init.method ?? 'GET', path: u.pathname, q: Object.fromEntries(u.searchParams), auth: init.headers?.Authorization })
+    return new Response(JSON.stringify({ items: [
+      { id: 'e1', summary: 'Review', start: { dateTime: '2026-12-11T09:00:00+01:00' }, end: { dateTime: '2026-12-11T10:00:00+01:00' }, description: 'Agenda: https://example.com/doc\nJoin https://us02web.zoom.us/j/123?pwd=x', attendees: [{ email: 'a@example.com' }, { email: 'me@example.com', self: true, responseStatus: 'declined' }], conferenceData: { entryPoints: [{ entryPointType: 'phone', uri: 'tel:+1' }, { entryPointType: 'video', uri: 'https://meet.google.com/abc' }] } },
+      { summary: 'no id' },
+    ] }), { status: 200 })
+  }
+  const r = await s.readAgenda({ connector: 'google-work', from: '2026-12-10T23:00:00.000Z', to: '2026-12-11T23:00:00.000Z' }, { fetcher, dir })
+  assert.equal(r.ok, true)
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].method, 'GET')
+  assert.equal(calls[0].path, '/calendar/v3/calendars/primary/events')
+  assert.equal(calls[0].q.singleEvents, 'true')
+  assert.equal(calls[0].q.timeMin, '2026-12-10T23:00:00.000Z')
+  assert.match(calls[0].auth, /^Bearer ya29\./)
+  assert.equal(r.events.length, 1)
+  const e = r.events[0]
+  assert.equal(e.description, undefined)
+  assert.deepEqual(e.urls, ['https://example.com/doc', 'https://us02web.zoom.us/j/123?pwd=x'])
+  assert.deepEqual(e.video, ['https://meet.google.com/abc'])
+  assert.equal(e.self, 'declined')
+  assert.equal(JSON.stringify(e).includes('a@example.com'), false)
+  // Not a Google account, a bad range: nothing asked.
+  assert.equal((await s.readAgenda({ connector: 'slack-acme', from: '2026-12-10T23:00:00Z', to: '2026-12-11T23:00:00Z' }, { fetcher, dir })).unsupported, true)
+  assert.equal((await s.readAgenda({ connector: 'google-work', from: '2026-12-11T23:00:00Z', to: '2026-12-10T23:00:00Z' }, { fetcher, dir })).ok, false)
+  assert.equal(calls.length, 1)
+  // Through the command's entry, like the service calls it.
+  assert.equal((await s.runSync({ agenda: { connector: 'google-work', from: '2026-12-10T23:00:00Z', to: '2026-12-11T23:00:00Z' } }, { fetcher, dir })).ok, true)
+})

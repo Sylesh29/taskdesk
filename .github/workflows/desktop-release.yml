@@ -155,6 +155,10 @@ jobs:
           cache-dependency-path: mesh/go.sum
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: node node_modules/electron/install.js
+      - name: Desktop app tests
+        run: node --test electron/window.test.cjs electron/platform.test.cjs electron/connect.test.cjs electron/approval.test.cjs electron/updater.test.cjs electron/appversion.test.cjs electron/computeragent.test.cjs electron/mesh.test.cjs electron/cuadriver.test.cjs scripts/windows-sign.test.mjs
+      - name: Cua Driver installs for real (checksums, signatures)
+        run: node scripts/windows-cua-check.mjs
       - name: Sign in to Azure (Artifact Signing)
         if: vars.AZURE_CLIENT_ID != ''
         uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
@@ -209,6 +213,9 @@ jobs:
       - name: Install and start
         shell: pwsh
         run: ./scripts/windows-install-check.ps1 -A dist-desktop/installer -VersionA ${{ needs.decide.outputs.version }}
+      - name: Window, taskbar and shortcut show our icon
+        shell: pwsh
+        run: ./scripts/windows-icon-check.ps1 -Out dist-desktop/icons -Portable dist-desktop/Taskdesk-win32-x64/Taskdesk.exe
       - name: Release files
         shell: bash
         run: |
@@ -337,8 +344,12 @@ jobs:
         include:
           - arch: x64
             runner: ubuntu-24.04
+            appimage: x86_64
+            rpm: x86_64
           - arch: arm64
             runner: ubuntu-24.04-arm
+            appimage: aarch64
+            rpm: aarch64
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
@@ -354,10 +365,26 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq xvfb xauth squashfs-tools rpm fuse3 xdg-utils desktop-file-utils libgtk-3-0t64 libnss3 libgbm1 libasound2t64 libxss1 libnotify4 libxtst6 >/dev/null
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: node node_modules/electron/install.js
+      - name: Desktop app tests
+        run: node --test electron/window.test.cjs electron/platform.test.cjs electron/connect.test.cjs electron/approval.test.cjs electron/updater.test.cjs electron/appversion.test.cjs electron/linux.test.cjs electron/computeragent.test.cjs electron/mesh.test.cjs electron/cuadriver.test.cjs
       - name: Build, start once, AppImage, .deb, .rpm
         run: xvfb-run -a node scripts/build-desktop.mjs --out dist-desktop --version ${{ needs.decide.outputs.version }} --build ${{ needs.decide.outputs.build }} --smoke --linux --require-net
       - name: Install and start
         run: xvfb-run -a scripts/linux-install-check.sh -A dist-desktop -VersionA ${{ needs.decide.outputs.version }}
+      - name: Taskdesk network (join with a code, open the server over it)
+        run: sudo ./scripts/install-headscale.sh && HEADSCALE_BIN=/usr/local/bin/headscale xvfb-run -a scripts/mesh-desktop-check.sh dist-desktop/Taskdesk-linux-${{ matrix.arch }}/taskdesk
+      - name: Run on your computer, in the packaged app
+        run: xvfb-run -a node scripts/linux-computer-check.mjs dist-desktop/Taskdesk-${{ matrix.appimage }}.AppImage
+      - name: The .rpm installs and starts on Fedora
+        run: |
+          docker run --rm --security-opt seccomp=unconfined -v "$PWD/dist-desktop:/d:ro" fedora:41@sha256:f1a3fab47bcb3c3ddf3135d5ee7ba8b7b25f2e809a47440936212a3a50957f3d bash -c '
+            set -e
+            dnf install -y -q /d/taskdesk-${{ matrix.rpm }}.rpm xorg-x11-server-Xvfb xorg-x11-xauth which >/dev/null
+            test "$(stat -c %a /opt/Taskdesk/chrome-sandbox)" = 4755
+            grep -q x-scheme-handler/taskdesk /usr/share/applications/taskdesk.desktop
+            useradd -m u
+            su u -c "cd /tmp && TASKDESK_SMOKE=1 TASKDESK_URL=http://127.0.0.1:9 xvfb-run -a /usr/bin/taskdesk-desktop" > /tmp/smoke.log 2>&1 || true
+            grep "\[smoke\] ok: linux, ${{ needs.decide.outputs.version }}," /tmp/smoke.log || { tail -30 /tmp/smoke.log; exit 1; }'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-linux-${{ matrix.arch }}

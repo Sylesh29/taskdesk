@@ -78,7 +78,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { Acp, Updates, agyBin, allowPermission, googleModels, bridgeServer, rejectPermission, type AcpChild } from './antigravity.ts';
 import { agentSpec, antigravityModel, fullAccessCalls, modelCall, readOnlyCalls, resumeWay, sessionModels, traitCalls, withConfig, withInstructions, type AcpAgentSpec, type AcpCall, type AcpSession } from './acpagents.ts';
 import { acpSpawn, remember } from './acpprobe.ts';
-import { type Provider, KINDS, accountOf, agentKeyEnv, codexAccountEnv, agyRun, needsKey, providerStatus, providerModels, tierModelsFor, claudeEnv, claudeSettings, codexBin, codexCli, elsewhereProblem, engineOf, getProvider, listProviders, ownerSession, portableSession, readKey, readKeyFor } from './providers.ts';
+import { type Provider, KINDS, accountOf, agentKeyEnv, codexAccountEnv, agyRun, needsKey, providerStatus, providerModels, tierModelsFor, claudeEnv, claudeSettings, codexBin, codexCli, elsewhereProblem, engineOf, getProvider, listProviders, ownerSession, portableSession, readKey, readKeyFor, readSharedKeyFor, sharedSourceUser } from './providers.ts';
 import { LimitBook, byRoom, quotaText, resetsIn, roomOf, sameKindFirst, signedOutError } from './fallback.ts';
 import { looksReady, smallAskProvider, subscriptionOf, subscriptionsFor } from './modelready.ts';
 import {
@@ -406,6 +406,8 @@ const placeStarts = new Map<string, Start>();
 const placeOk = new Set<string>();
 /** Turns whose placement is being decided now (it reads git): messages that come meanwhile, which go along. */
 const placing = new Map<string, Start[]>();
+/** A turn of the task waits for its place (being placed now, or waiting for room): it has not started yet. */
+export const isPlacing = (taskId: string): boolean => placing.has(taskId) || placeStarts.has(taskId) || !!getTask(taskId)?.placeWait;
 
 /** Where this turn should run, or null when the placement does not apply (setting off, no computer, not on the server). */
 export async function placeDecision(task: Task, text: string): Promise<PlaceDecision | null> {
@@ -1205,10 +1207,14 @@ async function deliver(task: Task, ev: ChatEvent, text: string, agentText: strin
       const owner = isMultiplayer() && task.owner ? getPerson(task.owner) : undefined;
       const text2 = await uploadsForSession(task, placeOf(task), owner ?? null, forAgent, incog);
       // The turn ended while the files were copied: the message goes to the turn running now, or starts the next one.
+      // Engines without live messages (Codex, Antigravity, ACP agents) close the inbox when their turn starts: there a
+      // closed inbox is a working turn, and the message waits in it for the next turn (`late`). A second turn next to
+      // it would find its unit busy and stop that turn's process mid-step (a killed agy session then fails with 404).
+      const betweenTurns = !can(engineOf(getProvider(getTask(taskId)?.provider ?? task.provider)), 'liveMessages');
       if (run.inbox.closed || running.get(taskId) !== run) {
         const now = running.get(taskId);
         const full = incog || command ? text2 : text2 + note + (by === 'orchestrator' ? '' : stillOpen(taskId));
-        if (now && !now.parked && !now.inbox.closed) return void now.inbox.push(full, ids);
+        if (now && !now.parked && (!now.inbox.closed || betweenTurns)) return void now.inbox.push(full, ids);
         return void (await runTurn(getTask(taskId) ?? task, incog || command ? text2 : text2 + note, mode, by, askId, false, who, ids));
       }
       run.inbox.push(incog || command ? text2 : text2 + note + (by === 'orchestrator' ? '' : stillOpen(taskId)), ids);
@@ -1514,7 +1520,11 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
     const engine = engineOf(provider);
     // Engines that read new messages only between turns got this one whole: it is no longer queued.
     if (!can(engine, 'liveMessages')) for (const id of evIds) patchEvent(task.id, id, { queued: false });
-    await ENGINE_TURNS[engine](task, run, provider, message, evIds);
+    // Copy uploads to the owner's home (multiplayer) or Mac once for every engine, before the turn starts.
+    const owner = isMultiplayer() ? taskOwner(task) : null;
+    const ready = await uploadsForSession(task, place, owner, message, !!task.incognito);
+    if (run.abort.signal.aborted) throw new Error('aborted');
+    await ENGINE_TURNS[engine](task, run, provider, ready, evIds);
   });
 }
 
@@ -1805,7 +1815,7 @@ async function runClaude(task: Task, run: Run, provider: Provider, message: stri
     // "Ultrathink" (web/modeloptions.ts) goes in front of the turn's first message only, never into the chat's events;
     // not in front of a slash command, which must stay first.
     const first = traitRun.prefix && !message.trimStart().startsWith('/') ? traitRun.prefix + message : message;
-    run.inbox.push(await uploadsForSession(task, place, owner, first, incog), evIds, false);
+    run.inbox.push(first, evIds, false);
     // Messages queued after a "Send now" one stay queued: the agent reads them at its next step, as before.
     for (const p of run.inbox.held.splice(0)) run.inbox.push(p.text, p.evIds);
   }
@@ -2021,7 +2031,7 @@ async function engineServers(task: Task, run: Run): Promise<string[]> {
       console.error(`[${task.id}] connector ${name} for ${task.provider ?? 'engine'}: ${(e as Error).message}`);
     }
   }
-  const names = registerEngineServers(task.id, out);
+  const names = registerEngineServers(task.id, out, run);
   // The caller for every tool of these connectors (enginemcp.ts), for engines that show only part of a server's tools.
   // First in the list: agy shows tools in a budget and a server late in the list may get none.
   if (!names.includes(CALLER)) names.unshift(CALLER);
@@ -2045,7 +2055,7 @@ function codexEnv(useServiceKey: boolean) {
  *  wrapper, in the unit `unit`), with the owner's own key or ChatGPT sign-in; elsewhere as this user. */
 function codexClient(task: Task, p: Provider, extra: Record<string, unknown> = {}, unit = unitForTask(task.id), relay = false) {
   const owner = isMultiplayer() ? taskOwner(task) : null;
-  const key = readKeyFor(p.key, owner?.id ?? null);
+  const key = readSharedKeyFor(p, owner?.id ?? null).key;
   const env = codexEnv(!owner && !key);
   if (owner) {
     if (!codexCli()) throw new Error('Codex is not installed on this server (scripts/install-codex.sh).');
@@ -2053,6 +2063,8 @@ function codexClient(task: Task, p: Provider, extra: Record<string, unknown> = {
     Object.assign(env, { TASKDESK_CODEX_USER: owner.linuxUser, TASKDESK_CODEX_UNIT: unit, TASKDESK_CODEX_CWD: task.cwd, TASKDESK_MCP_TOKEN: mcpTokenFor(task.id) });
     // Under the relay: the turn outlives a restart of the service (detach, codexReattach).
     if (relay) env.TASKDESK_CODEX_RELAY = '1';
+    const sharedFrom = !key ? sharedSourceUser(p, owner.id) : undefined;
+    if (sharedFrom) env.TASKDESK_CODEX_SHARED_FROM = sharedFrom;
   }
   // Another Codex account (accountOf): its own folder. Shared server: the wrapper's --account (codexas.ts); here CODEX_HOME.
   const account = accountOf(p);
@@ -2158,8 +2170,9 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
 
 /** The end of a Codex or Antigravity turn: its connectors go, and sensitive sites lose their sign-ins as after a Claude
  *  Code turn (sensitive.ts; the server browser is one of its connectors now). */
-function endEngineTurn(task: Task) {
-  dropEngineServers(task.id);
+function endEngineTurn(task: Task, run: Run) {
+  // Only this turn's own connectors: a newer turn of the task (started while this one ended) keeps its own.
+  dropEngineServers(task.id, run);
   if (isServer() && !task.incognito) sensitiveAfterTurn(isMultiplayer() ? (task.owner ?? null) : null);
 }
 
@@ -2246,7 +2259,7 @@ async function runCodex(task: Task, run: Run, provider: Provider, message: strin
       }
     }
   } finally {
-    endEngineTurn(task);
+    endEngineTurn(task, run);
   }
 }
 
@@ -2300,7 +2313,7 @@ async function codexReattach(task: Task, run: Run, provider: Provider, snap: Rel
       run.abort.signal.removeEventListener('abort', onAbort);
     }
   } finally {
-    if (!run.parked) endEngineTurn(task);
+    if (!run.parked) endEngineTurn(task, run);
   }
 }
 
@@ -2308,7 +2321,7 @@ async function runAntigravity(task: Task, run: Run, provider: Provider, message:
   try {
     await agyTurn(task, run, provider, message);
   } finally {
-    endEngineTurn(task);
+    endEngineTurn(task, run);
   }
 }
 
@@ -2472,7 +2485,7 @@ async function runLoopTurn(task: Task, run: Run, provider: Provider, message: st
     } else if (status === 401 || status === 403) run.outcome.error = `${provider.name} refused the key (${text.slice(0, 200)}). Check the key in Settings › Models.`;
     else run.outcome.error = text.startsWith(provider.name) ? text : `${provider.name}: ${text}`;
   } finally {
-    endEngineTurn(task);
+    endEngineTurn(task, run);
   }
 }
 
@@ -2605,11 +2618,14 @@ function agyProcess(task: Task, run: Run | null, unit = unitForTask(task.id)): A
   if (isMultiplayer()) {
     const owner = taskOwner(task);
     if (run) run.unit = unit;
+    const provider = getProvider(task.provider);
     // The owner's own Gemini API key, when the provider keeps one: a secret on stdin, never argv (agentKeyEnv).
-    const secrets = agentKeyEnv(getProvider(task.provider), task.owner ?? null);
+    const secrets = agentKeyEnv(provider, task.owner ?? null);
     // Another Antigravity account (accountOf): the wrapper runs agy with the account's own HOME.
-    const account = accountOf(getProvider(task.provider));
-    const extra = { ...(secrets ? { secrets } : {}), ...(account ? { account } : {}) };
+    const account = accountOf(provider);
+    // Shared Antigravity sign-in from another member: the wrapper copies only the OAuth token into the owner's unit.
+    const sharedFrom = !secrets ? sharedSourceUser(provider, owner.id) : undefined;
+    const extra = { ...(secrets ? { secrets } : {}), ...(account ? { account } : {}), ...(sharedFrom ? { sharedFrom } : {}) };
     if (run && engineRelayOn()) {
       const rc = engineRelay(owner, 'agy', args, { cwd: task.cwd, unit, ...extra });
       run.relay = rc;
@@ -2859,7 +2875,7 @@ async function runAcp(task: Task, run: Run, provider: Provider, message: string)
     }
     await acpTurn(task, run, provider, message, acpFlavor(spec));
   } finally {
-    endEngineTurn(task);
+    endEngineTurn(task, run);
   }
 }
 
@@ -2886,7 +2902,7 @@ async function agyReattach(task: Task, run: Run, provider: Provider, snap: Relay
   try {
     await acpTurnEnd(task, run, provider, AGY, { child: () => child, acp: () => acp, updates, sessionId: () => eng.sessionId, compactBefore: eng.compactBefore }, () => prompt);
   } finally {
-    endEngineTurn(task);
+    endEngineTurn(task, run);
   }
 }
 

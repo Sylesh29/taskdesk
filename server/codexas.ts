@@ -15,6 +15,8 @@ const unit = env.TASKDESK_CODEX_UNIT || undefined;
 const cwd = env.TASKDESK_CODEX_CWD ?? '';
 // Another Codex account of the owner (providers.ts accountOf): the wrapper's --account, its own CODEX_HOME.
 const account = env.TASKDESK_CODEX_ACCOUNT || undefined;
+// Shared Codex sign-in from another member: the wrapper copies only auth.json into this member's own folder.
+const sharedFrom = env.TASKDESK_CODEX_SHARED_FROM || undefined;
 // Secrets of the unit, on stdin: the owner's own key (the SDK sets CODEX_API_KEY) and the task's connector token.
 const secrets: Record<string, string> = {
   ...(env.CODEX_API_KEY ? { CODEX_API_KEY: env.CODEX_API_KEY } : {}),
@@ -24,7 +26,7 @@ const secrets: Record<string, string> = {
 if (env.TASKDESK_CODEX_RELAY === '1' && unit) {
   let rc: ReturnType<typeof engineRelay>;
   try {
-    rc = engineRelay({ linuxUser: user }, 'codex', process.argv.slice(2), { cwd, unit, secrets, ...(account ? { account } : {}), onStderr: (d) => process.stderr.write(d) });
+    rc = engineRelay({ linuxUser: user }, 'codex', process.argv.slice(2), { cwd, unit, secrets, ...(account ? { account } : {}), ...(sharedFrom ? { sharedFrom } : {}), onStderr: (d) => process.stderr.write(d) });
   } catch (e) {
     process.stderr.write(`codexas: ${(e as Error).message}\n`);
     process.exit(2);
@@ -60,7 +62,7 @@ if (env.TASKDESK_CODEX_RELAY === '1' && unit) {
 function start() {
   let child: ReturnType<typeof runAs>;
   try {
-    child = runAs({ linuxUser: user }, 'codex', process.argv.slice(2), { cwd, unit, secrets, ...(account ? { account } : {}) });
+    child = runAs({ linuxUser: user }, 'codex', process.argv.slice(2), { cwd, unit, secrets, ...(account ? { account } : {}), ...(sharedFrom ? { sharedFrom } : {}) });
   } catch (e) {
     process.stderr.write(`codexas: ${(e as Error).message}\n`);
     process.exit(2);

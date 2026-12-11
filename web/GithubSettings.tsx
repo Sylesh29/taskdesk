@@ -9,6 +9,7 @@ import { appProblem } from "../kit/lib/githubapp.mjs";
 import { tildify } from "./md.tsx";
 import { SetGroup, SetRow, SetTitle } from "./Settings.tsx";
 import { Button, Notice } from "./ui.tsx";
+import { Input } from "./components/ui/input.tsx";
 import { useT } from "./i18n.ts";
 
 /** Where self-hosters read how to register their own app. */
@@ -87,7 +88,7 @@ export function GithubSettings({ onSignIn, flash }: { onSignIn: () => void; flas
           )}
         </SetRow>
         <SetRow label={tr("GitHub App")} tip={tr("The app your GitHub sign-in goes through. Its token reaches only the repositories you install it on.")}>
-          <span className="muted">{app ? (app.own ? tr("{slug} (your own)", { slug: app.slug }) : "Taskdesk Agents") : tr("Checking…")}</span>{/* i18n-ignore: the app's name */}
+          <span className="muted">{app ? (app.own ? tr("{slug} (your own)", { slug: app.slug }) : "Taskdesk Agents") : <span className="td-shimmer-text">{tr("Checking…")}</span>}</span>{/* i18n-ignore: the app's name */}
         </SetRow>
         <SetRow label={tr("Repositories")} tip={tr("Pick the repositories agents may code in, on GitHub")}>
           <Button size="sm" disabled={!app} onClick={() => app && window.open(app.installUrl, "_blank", "noopener")}>
@@ -106,7 +107,7 @@ export function GithubSettings({ onSignIn, flash }: { onSignIn: () => void; flas
         }
       >
         <SetRow label={tr("App slug")} tip={tr("The last part of github.com/apps/<slug>")}>
-          <input
+          <Input
             className="set-input mono"
             type="text"
             autoComplete="off"
@@ -120,7 +121,7 @@ export function GithubSettings({ onSignIn, flash }: { onSignIn: () => void; flas
           />
         </SetRow>
         <SetRow label={tr("Client ID")} tip={tr("On the app's settings page on GitHub: starts with Iv1. or Iv23 (not the app ID number)")}>
-          <input
+          <Input
             className="set-input mono"
             type="text"
             autoComplete="off"
@@ -132,7 +133,7 @@ export function GithubSettings({ onSignIn, flash }: { onSignIn: () => void; flas
             aria-label={tr("Client ID")}
             data-testid="gh-app-client-id"
           />
-          <Button size="sm" variant="primary" kbd="↵" disabled={busy || unchanged || !typed.slug || !typed.clientId} onClick={() => void save(typed)} tip={tr("Use this app (↵)")}>
+          <Button busy={busy} size="sm" variant="primary" kbd="↵" disabled={busy || unchanged || !typed.slug || !typed.clientId} onClick={() => void save(typed)} tip={tr("Use this app (↵)")}>
             {busy ? tr("Saving…") : tr("Use this app")}
           </Button>
         </SetRow>
@@ -211,13 +212,13 @@ function IssueTasks({ flash }: { flash: (m: string) => void }) {
         </SetRow>
       ))}
       <SetRow label={tr("Repository")}>
-        <input {...field} value={repo} onChange={(e) => setRepo(e.target.value)} placeholder="owner/name" aria-label={tr("Repository")} data-testid="gh-issues-repo" />{/* i18n-ignore: GitHub's form */}
+        <Input {...field} value={repo} onChange={(e) => setRepo(e.target.value)} placeholder="owner/name" aria-label={tr("Repository")} data-testid="gh-issues-repo" />{/* i18n-ignore: GitHub's form */}
       </SetRow>
       <SetRow label={tr("Label")}>
-        <input {...field} value={label} onChange={(e) => setLabel(e.target.value)} aria-label={tr("Label")} data-testid="gh-issues-label" />
+        <Input {...field} value={label} onChange={(e) => setLabel(e.target.value)} aria-label={tr("Label")} data-testid="gh-issues-label" />
       </SetRow>
       <SetRow label={tr("Folder")} tip={tr("Where the tasks work: your copy of the repository")}>
-        <input {...field} value={cwd} onChange={(e) => setCwd(e.target.value)} placeholder="~/projects/name" aria-label={tr("Folder")} data-testid="gh-issues-folder" />{/* i18n-ignore: a path */}
+        <Input {...field} value={cwd} onChange={(e) => setCwd(e.target.value)} placeholder="~/projects/name" aria-label={tr("Folder")} data-testid="gh-issues-folder" />{/* i18n-ignore: a path */}
         <Button size="sm" variant="primary" kbd="↵" disabled={!ready} onClick={add} tip={tr("Add repository (↵)")}>
           {tr("Add repository")}
         </Button>

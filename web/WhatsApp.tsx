@@ -6,7 +6,8 @@ import { api, type WhatsAppStatus } from "./api.ts";
 import { SetGroup, SetRow, SetTitle } from "./Settings.tsx";
 import { AssistantNote } from "./Messenger.tsx";
 import { getMe } from "./team.ts";
-import { Button, Notice } from "./ui.tsx";
+import { Badge, Button, Notice, Segmented, Select } from "./ui.tsx";
+import { Input } from "./components/ui/input.tsx";
 import { uiLocale, t, useT, useTN } from "./i18n.ts";
 
 /** The words for a state: linked and up, linked but down, or not linked. */
@@ -108,8 +109,8 @@ export function WhatsAppPage({ onChanged, flash }: { onChanged: () => void; flas
           </>
         }
       >
-        <span className={`badge ${state.tone}`} data-testid="wa-state">
-          {state.text}
+        <span data-testid="wa-state">
+          <Badge tone={state.tone || "neutral"}>{state.text}</Badge>
         </span>
       </SetTitle>
       <AssistantNote />
@@ -123,7 +124,7 @@ export function WhatsAppPage({ onChanged, flash }: { onChanged: () => void; flas
       ) : linked ? (
         <SetGroup title={tr("Linked number")}>
           <SetRow label={<span className="mono">{st.number ? `+${st.number}` : "—"}</span>} tip={tr("The number Taskdesk is linked to as a WhatsApp linked device")}>
-            <span className={`badge ${state.tone}`}>{state.text}</span>
+            <Badge tone={state.tone || "neutral"}>{state.text}</Badge>
             <Button size="sm" onClick={unlink} disabled={busy} tip={tr("Log Taskdesk out of this number")}>
               {tr("Unlink")}
             </Button>
@@ -137,18 +138,19 @@ export function WhatsAppPage({ onChanged, flash }: { onChanged: () => void; flas
           {!linking && (
             <>
               <SetRow label={tr("How")}>
-                <span className="wa-how">
-                  <button type="button" className={`btn sm ${!byCode ? "primary" : ""}`} onClick={() => setByCode(false)}>
-                    {tr("QR code")}
-                  </button>
-                  <button type="button" className={`btn sm ${byCode ? "primary" : ""}`} onClick={() => setByCode(true)}>
-                    {tr("Code by phone number")}
-                  </button>
-                </span>
+                <Segmented
+                  label={tr("How")}
+                  value={byCode ? "code" : "qr"}
+                  onChange={(v) => setByCode(v === "code")}
+                  options={[
+                    { value: "qr", label: tr("QR code") },
+                    { value: "code", label: tr("Code by phone number") },
+                  ]}
+                />
               </SetRow>
               {byCode && (
                 <SetRow label={tr("The number Taskdesk uses")} tip={tr("With the country code")}>
-                  <input
+                  <Input
                     className="set-input"
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
@@ -160,7 +162,7 @@ export function WhatsAppPage({ onChanged, flash }: { onChanged: () => void; flas
                 </SetRow>
               )}
               <SetRow label="">
-                <Button variant="primary" size="sm" onClick={() => void link()} disabled={busy || (byCode && !phone.trim())} data-testid="wa-link">
+                <Button busy={busy} variant="primary" size="sm" onClick={() => void link()} disabled={busy || (byCode && !phone.trim())} data-testid="wa-link">
                   {busy ? tr("Starting…") : byCode ? tr("Get the code") : tr("Show the QR code")}
                 </Button>
               </SetRow>
@@ -240,7 +242,7 @@ function AllowList({ allow, busy, add, setAdd, onSave }: { allow: string[]; busy
         </SetRow>
       ))}
       <SetRow label={tr("Add a number")}>
-        <input
+        <Input
           className="set-input"
           value={add}
           onChange={(e) => setAdd(e.target.value)}
@@ -284,14 +286,7 @@ function ShareLine({ number }: { number: string | null }) {
   return (
     <SetGroup title={tr("Share this number")} note={tr("Another person of this server writes to their own agent through your number. Their messages never reach yours.")}>
       <SetRow label={tr("Invite")} tip={tr("Makes a one-time code, valid 24 h. They send it from their own WhatsApp to this number.")}>
-        <select className="set-input" value={who} onChange={(e) => setWho(e.target.value)} aria-label={tr("Person to invite")} disabled={busy}>
-          <option value="">{tr("Pick a person")}</option>
-          {others.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
-            </option>
-          ))}
-        </select>
+        <Select value={who} onChange={setWho} ariaLabel={tr("Person to invite")} disabled={busy} placeholder={tr("Pick a person")} options={others.map((p) => ({ value: p.id, label: p.name }))} />
         <Button size="sm" onClick={make} disabled={busy || !who}>
           {tr("Make code")}
         </Button>

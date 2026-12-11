@@ -281,7 +281,10 @@ export function picks(text: string, n: number): number[] | null {
 export function cardAsk(ev: AskEv, buttons = false): string {
   // Bold only a plain question: markdown inside it would break the outer ** ("**a **b** c**").
   const lines = [`❓ ${/[*_`]/.test(ev.question) ? ev.question : `**${ev.question}**`}`];
-  if (ev.context) lines.push('', ev.context);
+  // A callout's marker ("> [!WARNING]", web/cardparts.ts) reads as a sign here.
+  const signs: Record<string, string> = { NOTE: 'ℹ️', TIP: '💡', IMPORTANT: '❗', WARNING: '⚠️', CAUTION: '⛔' };
+  if (ev.context) lines.push('', ev.context.replace(/\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]/gi, (_, k: string) => signs[k.toUpperCase()]));
+  if (ev.fields?.length) lines.push('', '✏️ Reply with one line each:', ...ev.fields.map((f) => `${f.label}: ${f.value ?? (f.placeholder ? `(e.g. ${f.placeholder})` : '…')}`));
   const opts = ev.options.filter((o) => o.kind !== 'remind');
   if (opts.length) {
     lines.push('');

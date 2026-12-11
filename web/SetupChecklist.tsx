@@ -6,7 +6,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type SetupAction, type SetupChecklist as Checklist, type SetupItemView } from "./api.ts";
 import { StarTick } from "./StarPrompt.tsx";
 import { I } from "./icons.tsx";
-import { Progress } from "./ui.tsx";
+import { Button, Progress } from "./ui.tsx";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./components/ui/collapsible.tsx";
 import { SETUP_ITEMS_EVENT, forDevice, progress, progressLine, railGroups, stateLine, withBrowser } from "./setupItems.ts";
 import { clientOs } from "./device.ts";
 import { useT } from "./i18n.ts";
@@ -82,38 +83,38 @@ export function SetupRail({ onOpenSection, onTerminal, flash }: {
   const row = (i: SetupItemView) => {
     const shown = open === i.id;
     return (
-      <li key={i.id} className={`sr-item st-${i.state}${shown ? " open" : ""}`}>
-        <div className="sr-row">
-          <button type="button" className="sr-head" aria-expanded={shown} onClick={() => setOpen(shown ? null : i.id)}>
-            <span className="sc-sm">
-              <Mark i={i} />
-            </span>
-            <b>{tr(i.title)}</b>
-            {i.optional && i.state === "todo" && <span className={`sr-opt ${i.recommended ? "rec" : ""}`}>{i.recommended ? tr("recommended") : tr("optional")}</span>}
-            {i.state === "skipped" && <span className="sr-opt">{tr("later")}</span>}
-            {i.state === "declined" && <span className="sr-opt">{tr("not wanted")}</span>}
-          </button>
-          {i.state === "todo" ? (
-            <span className="sr-quick">
-              <button type="button" onClick={() => void act(i, "skip")} data-tip={tr("Later: skip for now")}>
-                {tr("Later")}
-              </button>
-              <button type="button" onClick={() => void act(i, "decline")} data-tip={tr("No: I don't need it")}>
-                {tr("No")}
-              </button>
-            </span>
-          ) : (
-            (i.state === "skipped" || i.state === "declined") && (
-              <span className="sr-quick">
-                <button type="button" onClick={() => void act(i, "unskip")} data-tip={tr("Put it back on the list")}>
-                  {tr("Undo")}
-                </button>
+      <Collapsible key={i.id} asChild open={shown} onOpenChange={(o) => setOpen(o ? i.id : null)}>
+        <li className={`sr-item st-${i.state}${shown ? " open" : ""}`}>
+          <div className="sr-row">
+            <CollapsibleTrigger className="sr-head">
+              <span className="sc-sm">
+                <Mark i={i} />
               </span>
-            )
-          )}
-        </div>
-        {shown && (
-          <div className="sr-more">
+              <b>{tr(i.title)}</b>
+              {i.optional && i.state === "todo" && <span className={`sr-opt ${i.recommended ? "rec" : ""}`}>{i.recommended ? tr("recommended") : tr("optional")}</span>}
+              {i.state === "skipped" && <span className="sr-opt">{tr("later")}</span>}
+              {i.state === "declined" && <span className="sr-opt">{tr("not wanted")}</span>}
+            </CollapsibleTrigger>
+            {i.state === "todo" ? (
+              <span className="sr-quick">
+                <Button size="sm" onClick={() => void act(i, "skip")} tip={tr("Later: skip for now")}>
+                  {tr("Later")}
+                </Button>
+                <Button size="sm" onClick={() => void act(i, "decline")} tip={tr("No: I don't need it")}>
+                  {tr("No")}
+                </Button>
+              </span>
+            ) : (
+              (i.state === "skipped" || i.state === "declined") && (
+                <span className="sr-quick">
+                  <Button size="sm" onClick={() => void act(i, "unskip")} tip={tr("Put it back on the list")}>
+                    {tr("Undo")}
+                  </Button>
+                </span>
+              )
+            )}
+          </div>
+          <CollapsibleContent className="sr-more">
             <p>{tr(i.about)}</p>
             {i.state !== "todo" && <p className={i.by === "agent" ? "agent" : ""}>{stateLine(i)}</p>}
             {i.state === "todo" && (
@@ -125,32 +126,32 @@ export function SetupRail({ onOpenSection, onTerminal, flash }: {
                 </ol>
                 <div className="sc-actions">
                   {i.manual.terminal && (
-                    <button type="button" className="btn sm primary" onClick={() => onTerminal(i.manual.terminal as "github", star)}>
+                    <Button variant="primary" size="sm" onClick={() => onTerminal(i.manual.terminal as "github", star)}>
                       {tr(i.manual.label)}
-                    </button>
+                    </Button>
                   )}
                   {i.manual.terminal === "github" && <StarTick on={star} onChange={setStar} />}
                   {i.manual.open && !i.manual.terminal && (
-                    <button type="button" className="btn sm" onClick={() => !onOpenSection(i.manual.open!) && flash(tr("{title}: follow the steps above.", { title: tr(i.title) }))}>
+                    <Button size="sm" onClick={() => !onOpenSection(i.manual.open!) && flash(tr("{title}: follow the steps above.", { title: tr(i.title) }))}>
                       {tr(i.manual.label)}
-                    </button>
+                    </Button>
                   )}
-                  <button type="button" className="btn sm" onClick={() => void act(i, "done")} data-tip={tr("Mark it done")}>
+                  <Button size="sm" onClick={() => void act(i, "done")} tip={tr("Mark it done")}>
                     {tr("I did it")}
-                  </button>
+                  </Button>
                 </div>
               </>
             )}
             {i.state === "done" && i.by !== "detected" && (
               <div className="sc-actions">
-                <button type="button" className="btn sm ghost" onClick={() => void act(i, "undone")} data-tip={tr("Back to To do")}>
+                <Button variant="ghost" size="sm" onClick={() => void act(i, "undone")} tip={tr("Back to To do")}>
                   {tr("Not done")}
-                </button>
+                </Button>
               </div>
             )}
-          </div>
-        )}
-      </li>
+          </CollapsibleContent>
+        </li>
+      </Collapsible>
     );
   };
   return (

@@ -642,4 +642,13 @@ export const DE_APP: Record<string, string> = {
   "Page": "Seite",
   'All keys': 'Alle Tasten',
   'Update progress': 'Update-Fortschritt',
+  'Account menu': 'Kontomenü',
+  'Days': 'Tage',
+  'Task actions': 'Aktionen der Aufgabe',
+  'Show the changes of {path}': 'Änderungen an {path} zeigen',
+  'Show the changes': 'Änderungen zeigen',
+  'Hide the changes': 'Änderungen ausblenden',
+  'New folder': 'Neuer Ordner',
+  'Command palette': 'Befehlspalette',
+  'Type a time': 'Zeit eingeben',
 };

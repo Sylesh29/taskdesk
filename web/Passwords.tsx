@@ -9,7 +9,8 @@ import { api } from "./api.ts";
 import { OwnVaults } from "./PasswordVaults.tsx";
 import { useSiteLogins } from "./Mac.tsx";
 import { SetGroup, SetRow, SetTitle } from "./Settings.tsx";
-import { Notice, Segmented } from "./ui.tsx";
+import { Notice, Segmented, Button, Kbd } from "./ui.tsx";
+import { Input } from "./components/ui/input.tsx";
 import { useT, useTN } from "./i18n.ts";
 
 type Manager = "onepassword" | "bitwarden" | "keepassxc";
@@ -145,9 +146,9 @@ export function PasswordsPage({ flash }: { flash: (text: string) => void }) {
               {LABEL[v.manager ?? "onepassword"]} · {tierText(v.tier)}
               {v.items !== null ? ` · ${tr("{n} logins", { n: v.items })}` : ""}
             </span>
-            <button type="button" className={`btn sm ${drop === v.slug ? "danger" : "ghost"}`} onClick={() => remove(v.slug, v.name, v.manager ?? "onepassword")} onBlur={() => setDrop(null)}>
+            <Button variant={drop === v.slug ? "danger" : "ghost"} size="sm" onClick={() => remove(v.slug, v.name, v.manager ?? "onepassword")} onBlur={() => setDrop(null)}>
               {tr(drop === v.slug ? "Click again to remove" : "Remove")}
-            </button>
+            </Button>
           </SetRow>
         ))}
       </SetGroup>
@@ -163,7 +164,7 @@ export function PasswordsPage({ flash }: { flash: (text: string) => void }) {
         <Segmented label={tr("Password manager")} value={manager} onChange={(m) => (setManager(m), setError(""))} options={(Object.keys(LABEL) as Manager[]).map((m) => ({ value: m, label: LABEL[m] }))} />
         <div className="team-keyform" style={fields.length > 2 ? { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 } : undefined}>
           {fields.map(([k, placeholder, secret, optional], i) => (
-            <input
+            <Input
               key={`${manager}-${k}`}
               ref={(el) => {
                 refs.current[k] = el;
@@ -185,9 +186,9 @@ export function PasswordsPage({ flash }: { flash: (text: string) => void }) {
               aria-label={tr(placeholder)}
             />
           ))}
-          <button type="button" className="btn sm primary" style={fields.length > 2 ? { justifySelf: "end" } : undefined} disabled={busy} onClick={add} aria-label={tr("Add the vault")}>
-            {tr(busy ? "Checking…" : "Add")} <kbd>↵</kbd>
-          </button>
+          <Button variant="primary" size="sm" style={fields.length > 2 ? { justifySelf: "end" } : undefined} disabled={busy} onClick={add} aria-label={tr("Add the vault")}>
+            {tr(busy ? "Checking…" : "Add")} <Kbd>↵</Kbd>
+          </Button>
         </div>
         {error && <Notice tone="danger" inline>{error}</Notice>}
       </SetGroup>

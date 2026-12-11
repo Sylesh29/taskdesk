@@ -12,6 +12,7 @@ import {
   type ModelPick,
   type SavedDefault,
 } from './defaultModel.ts';
+import { Button } from './ui.tsx';
 import { getLang, translate, useT } from './i18n.ts';
 
 export type Pick = ModelPick;
@@ -172,9 +173,9 @@ export function ModelLabel({ task, button }: { task: Task; button?: boolean }) {
   const logo = <Logo kind={providerKind(task.provider) ?? (task.provider || 'claude')} size={12} />;
   if (!button) return <span className="model-label">{logo}{text}</span>;
   return (
-    <button type="button" className="link-btn model-btn" data-tip={tr('Change the model of this task · ⌘K → Model')} onClick={() => window.dispatchEvent(new CustomEvent('taskdesk:cmd', { detail: 'model' }))}>
+    <Button variant="ghost" size="sm" className="link-btn model-btn" data-tip={tr('Change the model of this task · ⌘K → Model')} onClick={() => window.dispatchEvent(new CustomEvent('taskdesk:cmd', { detail: 'model' }))}>
       {logo}
       {text}
-    </button>
+    </Button>
   );
 }

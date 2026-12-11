@@ -539,4 +539,8 @@ export const DE_TODOS: Record<string, string> = {
   "Check your Sent mail first: it may have gone out. Send anyway sends it again.": "Schau zuerst in deine gesendeten Mails: sie ist vielleicht schon raus. Trotzdem senden sendet sie noch einmal.",
   "Not sure it went out. Check your Sent mail before you send again.": "Unklar, ob sie raus ist. Schau in deine gesendeten Mails, bevor du nochmal sendest.",
   "Send anyway": "Trotzdem senden",
+  "Writing style": "Schreibstil",
+  "Next status": "Nächster Status",
+  "Colour": "Farbe",
+  "Searching…": "Wird gesucht…",
 };

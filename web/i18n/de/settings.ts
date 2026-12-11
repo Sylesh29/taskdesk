@@ -4,7 +4,7 @@ export const DE_SETTINGS: Record<string, string> = {
   "Use first": "Zuerst verwenden",
   "Changed the account order": "Kontoreihenfolge geändert",
   "Private account": "Privates Konto",
-  "Shared account · task access pending": "Geteiltes Konto · Aufgabenzugriff ausstehend",
+  "Shared account": "Geteiltes Konto",
   "Account email": "E-Mail-Adresse des Kontos",
   "1 model": "1 Modell",
   "choose a model": "Modell wählen",

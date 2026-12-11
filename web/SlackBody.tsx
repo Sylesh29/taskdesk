@@ -10,6 +10,7 @@ import { Lightbox } from "./Lightbox.tsx";
 import { fileSize } from "./mailview.ts";
 import { emojiChar, onlyEmoji, parseMrkdwn, placeOf, type Block, type Inline } from "./slackview.ts";
 import { IconButton } from "./ui.tsx";
+import { Toggle } from "./components/ui/toggle.tsx";
 import { SlackReactPicker } from "./SlackReact.tsx";
 
 // Slack's standard emoji (about 45 KB), loaded once when the first Slack conversation opens.
@@ -252,20 +253,19 @@ export function SlackMessage(props: { m: SlackViewMessage; view: SlackView; emoj
         {m.reactions.length > 0 && (
           <div className="react-chips sl-reactions">
             {m.reactions.map((r) => (
-              <button /* design-lint: allow the same reaction chip as the chat's (css/reactions.css) */
+              <Toggle
                 key={r.name}
-                type="button"
                 className={`react-chip${r.mine ? " mine" : ""}`}
                 disabled={!props.onReact}
-                aria-pressed={r.mine}
+                pressed={r.mine}
                 data-tip={tr("{who} reacted with {emoji}", { who: r.users.map((u) => (u === view.me ? tr("You") : slackName(view, u))).join(", "), emoji: `:${r.name}:` })}
-                onClick={() => props.onReact?.(r.name, !r.mine)}
+                onPressedChange={(on) => props.onReact?.(r.name, on)}
               >
                 <span className="react-emoji">
                   <Emoji name={r.name.split("::")[0]} skin={Number(/::skin-tone-([2-6])/.exec(r.name)?.[1]) || undefined} ctx={{ view, emoji }} />
                 </span>
                 <span className="react-n">{r.count}</span>
-              </button>
+              </Toggle>
             ))}
             {props.onReact && <SlackReactPicker small map={emoji} custom={view.emoji ?? {}} onPick={(n) => props.onReact!(n, !m.reactions.some((r) => r.name === n && r.mine))} />}
           </div>

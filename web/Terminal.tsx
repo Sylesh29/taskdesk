@@ -7,6 +7,7 @@ import '@xterm/xterm/css/xterm.css';
 import { wsUrl } from './api.ts';
 import { linksIn, signInFrom, type SignIn } from './termlinks.ts';
 import { useT } from './i18n.ts';
+import { Button } from './ui.tsx';
 
 const openUrl = (url: string) => window.open(url, '_blank', 'noopener');
 
@@ -100,21 +101,20 @@ export function TerminalPane({ spec, onClose }: { spec: TermSpec; onClose: () =>
             {exit === 0 ? (spec.autoClose ? tr('Done. The agent continues.') : tr('Done.')) : tr('Failed (exit {code})', { code: exit })}
           </span>
         )}
-        <button type="button" className="btn ghost sm" onClick={onClose} data-tip={tr("Close terminal · ⌃`")}>
+        <Button variant="ghost" size="sm" onClick={onClose} data-tip={tr("Close terminal · ⌃`")}>
           {tr("Close")}
-        </button>
+        </Button>
       </div>
       {signIn && exit === null && (
         <div className="term-signin">
-          <button type="button" className="btn primary sm" onClick={() => openUrl(signIn.url)} data-tip={signIn.url}>
+          <Button variant="primary" size="sm" onClick={() => openUrl(signIn.url)} data-tip={signIn.url}>
             {tr("Open sign-in page")}
-          </button>
+          </Button>
           <CopySignInLink key={signIn.url} url={signIn.url} />
           {signIn.code ? (
             <>
               <span className="term-signin-text">{tr("then enter")}</span>
-              <button
-                type="button"
+              <Button variant="ghost" size="sm"
                 className="term-code"
                 data-tip={tr("Copy the code")}
                 onClick={() => {
@@ -124,7 +124,7 @@ export function TerminalPane({ spec, onClose }: { spec: TermSpec; onClose: () =>
               >
                 {signIn.code}
                 <span className="term-code-copy">{copied ? tr('Copied') : tr('Copy')}</span>
-              </button>
+              </Button>
             </>
           ) : (
             <span className="term-signin-text">{tr("Sign in there, then come back here.")}</span>

@@ -72,6 +72,26 @@ test('Send while it is written down takes the recording; its text then goes nowh
   assert.deepEqual(got, []);
 });
 
+test('previewOf keeps the live grey preview until the final text replaces it, or it is dropped/sent', async () => {
+  v._reset();
+  textReady = new Promise<string>((ok) => (ready = ok));
+  const got: string[] = [];
+  v.showBox('t4', (s) => got.push(s));
+  v.dictate('t4', { wav: new Blob([new Uint8Array(44)]), seconds: 2, heard: true, live: '  Hallo Welt  ' } as never);
+  assert.equal(v.previewOf('t4'), 'Hallo Welt');
+  ready('Hallo, Welt!');
+  for (let i = 0; i < 20 && v.working('t4'); i++) await tick();
+  assert.equal(v.previewOf('t4'), '');
+  assert.deepEqual(got, ['Hallo, Welt!']);
+
+  // Drop clears the preview immediately.
+  textReady = new Promise<string>((ok) => (ready = ok));
+  v.dictate('t4', { wav: new Blob([new Uint8Array(44)]), seconds: 1.5, heard: true, live: 'Zweiter Test' } as never);
+  assert.equal(v.previewOf('t4'), 'Zweiter Test');
+  v.dropWorking('t4');
+  assert.equal(v.previewOf('t4'), '');
+});
+
 test('a failed transcription shows in the box until the next recording', async () => {
   v._reset();
   (globalThis as { fetch?: unknown }).fetch = async () => ({ ok: false, status: 503, json: async () => ({ error: 'Speech to text is not set up on this Taskdesk.' }) });

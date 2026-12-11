@@ -336,7 +336,7 @@ export function SaveSnippet({ initial, onClose }: { initial: Partial<Snippet>; o
       </label>
       {extra && (
         <label className="snip-check">
-          <Switch checked={keep} onChange={(e) => setKeep(e.target.checked)} />
+          <Switch checked={keep} onCheckedChange={setKeep} />
           <span>{tr("Keep the subject and the recipients too")}</span>
         </label>
       )}

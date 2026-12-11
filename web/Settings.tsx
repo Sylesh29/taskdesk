@@ -2,7 +2,7 @@
 // iPhone's Settings. Left the sections, right the open one. The heavy sections are the existing dialogs
 // (accounts, connectors, Your Mac, places, iPhone pairing, Taskdesk Chrome), drawn inside <Embedded> so they keep
 // their own state and calls; App passes them in `panes`. The small switches live here and call App's toggles.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { useT } from "./i18n.ts";
 import { api } from "./api.ts";
 import { forgetLinkChoice, linkChoice, rememberLinkChoice, type LinkHow } from "./links.ts";
@@ -11,9 +11,11 @@ import { ensureWebPush, stopWebPush, webPushPossible } from "./webpush.ts";
 import { I } from "./icons.tsx";
 import { Embedded, keyAway } from "./surface.tsx";
 import { catalogEntries, findRow, hitWhere, markParts, searchSettings, settingsRows, type SearchCtx } from "./settingssearch.ts";
-import { Badge, Button, InfoTip, Segmented, shortNote } from "./ui.tsx";
+import { Badge, Button, InfoTip, Segmented, Switch, shortNote, Kbd } from "./ui.tsx";
 import { IconButton } from "./ui/parts.tsx";
 import { isTyping } from "./typing.ts";
+import { Input } from "./components/ui/input.tsx";
+import { Label } from "./components/ui/label.tsx";
 
 export type SettingsId =
   | "accounts"
@@ -232,10 +234,10 @@ export function Settings({
     <div ref={rootRef} className={beside ? "settings beside preview" : "settings"} role={beside ? "complementary" : "dialog"} aria-label={tr("Settings")}>
       <div className="settings-top">
         {!beside && (
-          <button type="button" className="page-back" onClick={onClose} data-tip={tr("Back · esc")}>
+          <Button variant="ghost" size="sm" className="page-back" onClick={onClose} tip={tr("Back · esc")}>
             <I.back />
             <span>{tr("Back")}</span>
-          </button>
+          </Button>
         )}
         <h1>{tr("Settings")}</h1>
         {onBeside && (
@@ -251,9 +253,11 @@ export function Settings({
       </div>
       <div className="settings-body">
         <nav className="settings-nav" ref={navRef} aria-label={tr("Sections")}>
-          <label className={`settings-search ${q ? "on" : ""}`} data-tip={tr("Search all settings · / or ⌘F")}>
+          {/* A click anywhere on the box puts the cursor in its field (it is no <label>: the clear button sits in it). */}
+          <div className={`settings-search ${q ? "on" : ""}`} data-tip={tr("Search all settings · / or ⌘F")} onMouseDown={(e) => e.target === e.currentTarget && (e.preventDefault(), searchRef.current?.focus())}>
             <I.search />
-            <input
+            <Input
+              bare
               ref={searchRef}
               value={q}
               onChange={(e) => setQ(e.target.value)}
@@ -267,29 +271,28 @@ export function Settings({
               aria-activedescendant={hits[active] ? `settings-hit-${active}` : undefined}
             />
             {q ? (
-              <button
-                type="button"
+              <IconButton
+                size="xs"
                 className="search-clear"
-                aria-label={tr("Clear search")}
-                data-tip={tr("Clear · esc")}
-                onClick={(e) => {
-                  e.preventDefault();
+                label={tr("Clear search")}
+                tip={tr("Clear · esc")}
+                onClick={() => {
                   setQ("");
                   searchRef.current?.focus();
                 }}
               >
                 <I.close />
-              </button>
+              </IconButton>
             ) : (
-              <kbd>/</kbd>
+              <Kbd>/</Kbd>
             )}
-          </label>
+          </div>
           {q.trim() ? (
             <div className="settings-hits" id="settings-hits" role="listbox" aria-label={tr("Settings found")}>
               {hits.length === 0 && <div className="settings-none">{tr("Nothing found for “{q}”.", { q: q.trim() })}</div>}
               {hits.map((h, i) => (
-                <button
-                  type="button"
+                // An option of the combobox's list (aria-activedescendant): ↑ ↓ and Enter in the field pick it, so no tab stop.
+                <div
                   key={h.key}
                   id={`settings-hit-${i}`}
                   role="option"
@@ -303,7 +306,7 @@ export function Settings({
                     {markParts(tr(h.label), q).map(([t, m], j) => (m ? <mark key={j}>{t}</mark> : <span key={j}>{t}</span>))}
                   </span>
                   <span className="settings-hit-where">{hitWhere(h, (x) => tr(x))}</span>
-                </button>
+                </div>
               ))}
             </div>
           ) : (
@@ -311,8 +314,9 @@ export function Settings({
             <div className="settings-group" key={g.name}>
               <div className="settings-group-name">{tr(g.name)}</div>
               {g.items.map((s) => (
-                <button
-                  type="button"
+                <Button
+                  variant="ghost"
+                  size="sm"
                   key={s.id}
                   data-id={s.id}
                   className={`settings-item ${s.id === marked ? "sel" : ""}`}
@@ -322,7 +326,7 @@ export function Settings({
                   <span className="settings-item-label">{tr(s.label)}</span>
                   {s.state && <span className={`settings-item-state ${s.warn ? "warn" : ""}`}>{tr(s.state)}</span>}
                   {s.keys && !s.state && <span className="settings-item-keys">{s.keys}</span>}
-                </button>
+                </Button>
               ))}
             </div>
           ))
@@ -331,10 +335,10 @@ export function Settings({
         <div className="settings-pane" ref={paneRef}>
           <div className="settings-pane-inner" key={current.id}>
             {parent && (
-              <button type="button" className="page-back set-parent" onClick={() => onSection(parent.id)} data-tip={tr("Back to {section}", { section: tr(parent.label) })}>
+              <Button variant="ghost" size="sm" className="page-back set-parent" onClick={() => onSection(parent.id)} tip={tr("Back to {section}", { section: tr(parent.label) })}>
                 <I.back />
                 <span>{tr(parent.label)}</span>
-              </button>
+              </Button>
             )}
             <Embedded.Provider value={true}>{children}</Embedded.Provider>
           </div>
@@ -372,15 +376,16 @@ export function SetGroup({ title, tip, note, actions, children }: { title?: Reac
  *  label shows it on hover or focus (a click on the ⓘ does not toggle the switch). */
 export function SetSwitch({ label, on, onChange, keys, disabled, tip }: { label: string; on: boolean; onChange: (on: boolean) => void; keys?: string; disabled?: boolean; tip?: string }) {
   const tr = useT();
+  const id = useId();
   return (
-    <label className={`mrow set-row ${disabled ? "off" : ""}`} data-tip={!tip && keys ? keys : undefined}>
+    <Label htmlFor={id} className={`mrow set-row ${disabled ? "off" : ""}`} data-tip={!tip && keys ? keys : undefined}>
       <span className="set-label">
-        {tr(label)}
+        <span id={`${id}l`}>{tr(label)}</span>
         {tip && <RowInfo tip={tip} />}
-        {keys && <kbd>{keys}</kbd>}
+        {keys && <Kbd>{keys}</Kbd>}
       </span>
-      <input type="checkbox" role="switch" className="switch" checked={on} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
-    </label>
+      <Switch id={id} aria-labelledby={`${id}l`} checked={on} disabled={disabled} onCheckedChange={onChange} />
+    </Label>
   );
 }
 
@@ -579,7 +584,7 @@ export function NameField({ onSaved }: { onSaved: (m: string) => void }) {
   };
   return (
     <SetRow label={tr("Your name")}>
-      <input
+      <Input
         className="set-input"
         value={name ?? ""}
         disabled={name === null}

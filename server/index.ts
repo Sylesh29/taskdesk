@@ -92,6 +92,8 @@ import * as memoryRoutes from './routes/memory.ts';
 import * as careRoutes from './routes/care.ts';
 import * as computerImportRoutes from './routes/computerimport.ts';
 import * as joinHandoverRoutes from './routes/joinhandover.ts';
+import * as devServerRoutes from './routes/devservers.ts';
+import { watchDevServers } from './devservers.ts';
 import { flushUsage } from './usagelog.ts';
 import { startPrices } from './prices.ts';
 import { startPlanPrices } from './fees.ts';
@@ -126,7 +128,7 @@ if (SOCKET && (await probeSocket(SOCKET)) === 'live') {
 }
 
 const router = new Router();
-for (const m of [publishRoutes, tasks, system, speechRoutes, media, accounts, places, settings, mac, connectors, logins, browser, agents, notify, mobilePair, siteLogins, passwordRoutes, todosRoutes, soundRoutes, inboxSendRoutes, inboxRoutes, snippetRoutes, issuesRoutes, whatsappRoutes, channelRoutes, usageRoutes, botRoutes, setupRoutes, updateRoutes, errorRoutes, reportRoutes, meshRoutes, memoryRoutes, careRoutes, computerImportRoutes, joinHandoverRoutes]) m.register(router);
+for (const m of [publishRoutes, devServerRoutes, tasks, system, speechRoutes, media, accounts, places, settings, mac, connectors, logins, browser, agents, notify, mobilePair, siteLogins, passwordRoutes, todosRoutes, soundRoutes, inboxSendRoutes, inboxRoutes, snippetRoutes, issuesRoutes, whatsappRoutes, channelRoutes, usageRoutes, botRoutes, setupRoutes, updateRoutes, errorRoutes, reportRoutes, meshRoutes, memoryRoutes, careRoutes, computerImportRoutes, joinHandoverRoutes]) m.register(router);
 
 /** Server-wide changes that are the admin's in multiplayer (in route modules that do not check it themselves). */
 const adminOnly = (method: string, parts: string[]) => parts[1] === 'places' && method !== 'GET';
@@ -582,6 +584,7 @@ server.listen(PORT, '127.0.0.1', () => {
   // Issues follow their tasks (issues.ts): title, Done on Archive, the Bots' companies as groups.
   watchTasks();
   watchTaskApprovals();
+  watchDevServers();
   // To-do reminders (todos.ts): a push to the person's phones and a note in the open apps.
   if (!DEMO)
     startTodoReminders((n) => {

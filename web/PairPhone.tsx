@@ -10,7 +10,9 @@ import QRCode from 'qrcode';
 import { api } from './api.ts';
 import { here } from './mode.ts';
 import { CloseButton, Surface, keyAway } from './surface.tsx';
-import { Notice } from "./ui.tsx";
+import { Button, Notice } from "./ui.tsx";
+import { Button as UiButton } from "./components/ui/button.tsx";
+import { buttonClass } from "./ui/classes.ts";
 import { GetAppTile, QrTile } from './GetPhoneApp.tsx';
 import { useT, useTN } from './i18n.ts';
 
@@ -56,9 +58,11 @@ export function PairPhone({ onClose, serverHost }: { onClose: () => void; server
   }, [onClose]);
 
   const openInApp = showLocal && link && (
-    <a className="btn sm primary" href={link.url} data-tip={tr("On the phone itself: opens the connection in the Taskdesk app")}>
-      {tr("Open in the app")}
-    </a>
+    <UiButton asChild variant="default" size="sm" className={buttonClass("primary", "sm")}>
+      <a href={link.url} data-tip={tr("On the phone itself: opens the connection in the Taskdesk app")}>
+        {tr("Open in the app")}
+      </a>
+    </UiButton>
   );
   return (
     <Surface onClose={onClose} className="pair-dialog">
@@ -66,9 +70,11 @@ export function PairPhone({ onClose, serverHost }: { onClose: () => void; server
         <h2>{tr("Phone app")}</h2>
         <span className="mrow-fill" />
         {serverHost ? (
-          <a className="btn sm primary" href={`${serverHost.startsWith('http') ? serverHost : `https://${serverHost}`}/${SERVER_PAIRING}`} target="_blank" rel="noreferrer" data-tip={tr("Your phone connects to the server, where your tasks run")}>
-            {tr("Open the server's code")}
-          </a>
+          <UiButton asChild variant="default" size="sm" className={buttonClass("primary", "sm")}>
+            <a href={`${serverHost.startsWith('http') ? serverHost : `https://${serverHost}`}/${SERVER_PAIRING}`} target="_blank" rel="noreferrer" data-tip={tr("Your phone connects to the server, where your tasks run")}>
+              {tr("Open the server's code")}
+            </a>
+          </UiButton>
         ) : (
           openInApp
         )}
@@ -87,9 +93,9 @@ export function PairPhone({ onClose, serverHost }: { onClose: () => void; server
               {tn("Connects to {host}", { host: <span className="mono">{serverHost.replace(/^https?:\/\//, '')}</span> })}
             </span>
             {!showLocal && (
-              <button type="button" className="btn sm ghost" onClick={() => setShowLocal(true)} data-tip={tr("Connects the phone to this computer's private side only (private sessions)")}>
+              <Button variant="ghost" size="sm" onClick={() => setShowLocal(true)} tip={tr("Connects the phone to this computer's private side only (private sessions)")}>
                 {tr("Show this computer's code")}
-              </button>
+              </Button>
             )}
             {showLocal && openInApp}
           </div>

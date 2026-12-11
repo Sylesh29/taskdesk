@@ -22,11 +22,16 @@ test("a mail: every command with its key, star or unstar, read or unread, Open i
 test("Slack: no mail-only commands; no Gmail channel: no New mail; nothing selected: only the list's", () => {
   const sources = [src("s", "slack", "slack-a")];
   const c = inboxCommands({ thread: thread({ source: "s", url: "https://x.slack.com/a" }), open: false, sources });
-  assert.deepEqual(c.filter((x) => x.keys).map((x) => x.act), ["done", "snooze", "reply", "ask", "unread", "sendlater", "remind", "open", "search", "snippet:insert"]);
+  assert.deepEqual(c.filter((x) => x.keys).map((x) => x.act), ["done", "snooze", "reply", "ask", "unread", "sendlater", "remind", "open", "search", "calendar", "snippet:insert"]);
   assert.equal(c.find((x) => x.act === "open")?.label, "Open in Slack");
   const none = inboxCommands({ thread: null, open: false, sources: [src("g", "email", "google-a")] });
-  assert.deepEqual(none.map((x) => x.act), ["compose", "search", "snippet:insert", "snippet:save", "snippet:new", "snippet:manage", "view:inbox", "view:done", "view:snoozed", "view:scheduled", "view:channels"]);
+  assert.deepEqual(none.map((x) => x.act), ["compose", "search", "calendar", "snippet:insert", "snippet:save", "snippet:new", "snippet:manage", "view:inbox", "view:done", "view:snoozed", "view:scheduled", "view:channels"]);
   assert.deepEqual(inboxCommands(null), []);
+  // The calendar pane (0): shown, its day keys come too; in an open thread none of them.
+  const cal = inboxCommands({ thread: null, open: false, sources: [], calendar: true });
+  assert.deepEqual(cal.filter((x) => x.act.startsWith("calendar")).map((x) => [x.act, x.keys]), [["calendar", "0"], ["calendar:prev", "←"], ["calendar:next", "→"], ["calendar:today", "T"]]);
+  assert.equal(cal.find((x) => x.act === "calendar")?.label, "Hide the calendar");
+  assert.equal(inboxCommands({ thread: null, open: true, sources: [], calendar: true }).some((x) => x.act.startsWith("calendar")), false);
 });
 
 test("queueAct / takeAct: only for that thread, waits until ready, once", () => {

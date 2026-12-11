@@ -12,14 +12,18 @@ import { Logo } from './Logo.tsx';
 import { barOptions, claudeOptions, columnOptions, currentValue, reasoningOf, triggerDetail, validTraits, type OptionDescriptor, type Traits } from './modeloptions.ts';
 import { FAV, favKey, initialTab, kindTags, rowsFor, stickyTraits, saveSticky, type Fav, type PickRow } from './modelpicker.ts';
 import { AUTO_PICK, isAutoPick, useModels, type Pick } from './Models.tsx';
-import { Badge, Chip, Segmented } from './ui.tsx';
+import { Badge, Chip, Segmented, Kbd } from './ui.tsx';
+import { Button as UiButton } from './components/ui/button.tsx';
+import { Input } from './components/ui/input.tsx';
+import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from './components/ui/popover.tsx';
 
 export const OPEN_MODEL_PICKER = 'taskdesk:model-picker';
 export const OPEN_MODEL_EFFORT = 'taskdesk:model-effort';
 
-/** A plain button with the picker's own look (T3's controls); the design system has no control of this shape. */
-function Btn(props: ButtonHTMLAttributes<HTMLButtonElement>) {
-  return <button /* design-lint: allow the model picker's own T3-style controls */ type="button" {...props} />;
+/** shadcn's Button with the picker's own look (T3's controls): no variant or size of its own, the mp-* classes of
+ *  web/css/modelpicker.css draw it; the part gives the focus ring, the disabled state and the reset. */
+function Btn({ ref, ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { ref?: React.Ref<HTMLButtonElement> }) {
+  return <UiButton type="button" variant={null} size={null} ref={ref} {...props} />;
 }
 
 const Bolt = () => (
@@ -192,7 +196,8 @@ export function ModelPicker({
   let n = 0;
   const notReady = tabProvider && tabProvider.ready === false ? tabProvider : null;
   return (
-    <div /* design-lint: allow a popover anchored to its trigger, not a dialog */ className={`${className} mp${docked ? ' mp-docked' : ''}`} role="dialog" aria-label={tr('Choose a model')} onMouseDown={(e) => e.stopPropagation()}>
+    // The frame around it is the caller's: a Popover (the reply box, New task), a Dialog (⌘K › Model) or a list in ⇧A.
+    <div className={`${className} mp${docked ? ' mp-docked' : ''}`} role="group" aria-label={tr('Choose a model')} onMouseDown={(e) => e.stopPropagation()}>
       {!only && (
         <div className="mp-rail" ref={rail} role="toolbar" aria-orientation="horizontal" aria-label={tr('Providers')}>
           <div className="mp-rail-list">
@@ -221,7 +226,8 @@ export function ModelPicker({
         <div className="mp-listcol">
           <div className="mp-search">
             <span className="mp-search-icon"><I.search /></span>
-            <input
+            <Input
+              bare
               ref={input}
               placeholder={tabProvider && tabProvider.kind !== 'claude' ? tr('Search models, or type a model id') : tr('Search models...')}
               value={q}
@@ -279,7 +285,7 @@ export function ModelPicker({
                         <I.heart />
                       </Btn>
                     )}
-                    {num <= 9 && <kbd className="mp-kbd">{isMac ? '⌘' : 'Ctrl+'}{num}</kbd>} {/* i18n-ignore: key names */}
+                    {num <= 9 && <Kbd className="mp-kbd">{isMac ? '⌘' : 'Ctrl+'}{num}</Kbd>} {/* i18n-ignore: key names */}
                   </span>
                 </div>
               );
@@ -402,6 +408,10 @@ export function ModelTrigger({ task, align = 'end' }: { task: Task; align?: 'sta
   const tr = useT();
   const { models, providers, taskLabel, providerKind } = useModels();
   const [open, setOpen] = useState<false | 'models' | 'effort'>(false);
+  // The popup opens above the whole reply box (its frame) at its edge, like T3's composer picker; elsewhere above the
+  // button. A virtual anchor: Radix measures it each time it places the popup.
+  const btn = useRef<HTMLButtonElement>(null);
+  const frame = useRef({ getBoundingClientRect: () => (btn.current?.closest('.composer') ?? btn.current)?.getBoundingClientRect() ?? new DOMRect() });
   const current: Pick = task.route && !task.provider ? AUTO_PICK : { provider: task.provider || 'claude', model: task.model };
   const real: Pick = { provider: task.provider || 'claude', model: task.model };
   const opts = optionsOf(models, providers, real);
@@ -427,41 +437,43 @@ export function ModelTrigger({ task, align = 'end' }: { task: Task; align?: 'sta
 
   return (
     <span className="mp-trigger-wrap">
-      <Btn className={`mp-trigger${open ? ' open' : ''}`} aria-haspopup="dialog" aria-expanded={!!open} aria-label={`${taskLabel(task)}${detail ? `, ${detail}` : ''}`}
-        data-tip={`${taskLabel(task)}${detail ? ` · ${tr(detail)}` : ''} · ${OPEN_KEY}`} onClick={() => setOpen((o) => (o ? false : 'models'))}>
-        <Logo kind={providerKind(task.provider) ?? (task.provider || 'claude')} size={16} />
-        <span className="mp-trigger-name">{shortName}</span>
-        {detail && (
-          <span className="mp-trigger-detail">
-            {task.traits?.fastMode === true || (task.traits?.serviceTier && task.traits.serviceTier !== 'default') ? <Bolt /> : null}
-            {task.traits?.ultracode === true ? <Flow /> : null}
-            {detail.split(' · ').filter((w) => w !== 'Fast' && w !== 'Ultracode').map((w) => tr(w)).join(' · ')}
-          </span>
-        )}
-      </Btn>
-      {open && (
-        <>
-          <div className="mp-scrim" onMouseDown={() => setOpen(false)} />
+      <Popover open={!!open} onOpenChange={(o) => setOpen(o ? 'models' : false)}>
+        <PopoverAnchor virtualRef={frame} />
+        <PopoverTrigger asChild>
+        <Btn ref={btn} className={`mp-trigger${open ? ' open' : ''}`} aria-label={`${taskLabel(task)}${detail ? `, ${detail}` : ''}`}
+          data-tip={`${taskLabel(task)}${detail ? ` · ${tr(detail)}` : ''} · ${OPEN_KEY}`}>
+          <Logo kind={providerKind(task.provider) ?? (task.provider || 'claude')} size={16} />
+          <span className="mp-trigger-name">{shortName}</span>
+          {detail && (
+            <span className="mp-trigger-detail">
+              {task.traits?.fastMode === true || (task.traits?.serviceTier && task.traits.serviceTier !== 'default') ? <Bolt /> : null}
+              {task.traits?.ultracode === true ? <Flow /> : null}
+              {detail.split(' · ').filter((w) => w !== 'Fast' && w !== 'Ultracode').map((w) => tr(w)).join(' · ')}
+            </span>
+          )}
+        </Btn>
+        </PopoverTrigger>
+        <PopoverContent side="top" align={align} sideOffset={6} className="mp-pop" aria-label={tr('Choose a model')} onOpenAutoFocus={(e) => e.preventDefault()}>
           <ModelPicker
-            className={`mp-pop mp-pop-${align}`}
-            docked
-            auto={!task.incognito}
-            only={task.incognito ? 'claude' : undefined}
-            focusEffort={open === 'effort'}
-            models={models}
-            providers={providers}
-            current={current}
-            traits={task.traits}
-            onClose={() => setOpen(false)}
-            onPick={(p, t) => {
-              if (p.provider !== current.provider || p.model !== current.model) void api.setModel(task.id, p.provider, p.model).catch(() => {});
-              if (isAutoPick(p)) return;
-              if (t && JSON.stringify(t) !== JSON.stringify(task.traits ?? {})) void api.setTraits(task.id, t, task.traits ?? {}).catch(() => {});
-            }}
-            onTraits={(t) => void api.setTraits(task.id, t, task.traits ?? {}).catch(() => {})}
-          />
-        </>
-      )}
+              className=""
+              docked
+              auto={!task.incognito}
+              only={task.incognito ? 'claude' : undefined}
+              focusEffort={open === 'effort'}
+              models={models}
+              providers={providers}
+              current={current}
+              traits={task.traits}
+              onClose={() => setOpen(false)}
+              onPick={(p, t) => {
+                if (p.provider !== current.provider || p.model !== current.model) void api.setModel(task.id, p.provider, p.model).catch(() => {});
+                if (isAutoPick(p)) return;
+                if (t && JSON.stringify(t) !== JSON.stringify(task.traits ?? {})) void api.setTraits(task.id, t, task.traits ?? {}).catch(() => {});
+              }}
+              onTraits={(t) => void api.setTraits(task.id, t, task.traits ?? {}).catch(() => {})}
+            />
+        </PopoverContent>
+      </Popover>
     </span>
   );
 }

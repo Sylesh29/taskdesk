@@ -9,7 +9,7 @@ import { useAntigravitySignIn } from './AntigravitySignIn.tsx';
 // window that limits now, all windows in its tooltip) and ⋯ menu (order, cap, sharing, key, edit, remove). Add
 // provider opens the wizard (ProviderWizard.tsx), Claude among the others.
 import { I } from './icons.tsx';
-import { type KeyboardEvent, useCallback, useEffect, useRef, useState } from 'react';
+import { type KeyboardEvent, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { record } from './undo.ts';
 import { api, logoKey, signsIn, urlEditable, type Model, type ProviderKind, type ProviderStatus, type ProviderAccountGrant, type RouteMode, type TeamAccount, type Use } from './api.ts';
 import { OrderChoice, TopLabel, useSubscriptionOrder } from './SubscriptionOrder.tsx';
@@ -27,8 +27,13 @@ import { CloseButton, Embedded, Surface } from './surface.tsx';
 import { rowMenuOpen, type Item } from './RowMenu.tsx';
 import { t, useT } from './i18n.ts';
 import { NO_PROVIDER, byVendor, providerGroups, providerLimit, providerWins, vendorOf, vendorOrder, type Section } from './vendors.ts';
-import { Badge, Button, Chip, Dot, Notice, Segmented } from "./ui.tsx";
+import { Badge, Button, Chip, Dot, Notice, Segmented, Kbd } from "./ui.tsx";
 import { SetTitle } from './Settings.tsx';
+import { Input } from './components/ui/input.tsx';
+import { Textarea } from './components/ui/textarea.tsx';
+import { Checkbox } from './components/ui/checkbox.tsx';
+import { Label } from './components/ui/label.tsx';
+import { Popover, PopoverContent, PopoverTrigger } from './components/ui/popover.tsx';
 
 /** Automatic's modes (server/modelroute.ts, RouteMode). */
 const ROUTE_MODE_INFO: Record<RouteMode, { label: string; tip: string }> = {
@@ -40,15 +45,6 @@ const ROUTE_MODE_INFO: Record<RouteMode, { label: string; tip: string }> = {
 /** claude.ai's usage page: extra usage and, when the plan has them, free limit resets (no API has either). */
 const CLAUDE_USAGE_URL = 'https://claude.ai/settings/usage';
 /** Opens it in the person's default browser (the desktop app hands window.open to the system). */
-
-// The picker opens under its button; on a narrow window it moves left just enough to stay on the page.
-function keepOnScreen(el: HTMLElement | null) {
-  if (!el) return;
-  el.style.left = '';
-  const r = el.getBoundingClientRect();
-  const over = r.right - (window.innerWidth - 8);
-  if (over > 0) el.style.left = `${-Math.min(over, Math.max(0, r.left - 8))}px`;
-}
 
 export const openClaudeUsage = () => void window.open(CLAUDE_USAGE_URL, '_blank', 'noreferrer');
 
@@ -87,14 +83,14 @@ function CapForm({ a, onSave, onCancel }: { a: TeamAccount; onSave: (cap: { five
   return (
     <div className="mrow-form cap-form">
       <span className="muted small">{tr("Stop using this account at")}</span>
-      <label>
-        <input className="plain" inputMode="numeric" autoFocus value={five} onChange={(e) => setFive(e.target.value)} onKeyDown={keys} placeholder="–" aria-label={tr("5-hour cap in percent")} />
+      <Label>
+        <Input className="plain" inputMode="numeric" autoFocus value={five} onChange={(e) => setFive(e.target.value)} onKeyDown={keys} placeholder="–" aria-label={tr("5-hour cap in percent")} />
         {tr("% of 5 h")}
-      </label>
-      <label>
-        <input className="plain" inputMode="numeric" value={week} onChange={(e) => setWeek(e.target.value)} onKeyDown={keys} placeholder="–" aria-label={tr("Weekly cap in percent")} />
+      </Label>
+      <Label>
+        <Input className="plain" inputMode="numeric" value={week} onChange={(e) => setWeek(e.target.value)} onKeyDown={keys} placeholder="–" aria-label={tr("Weekly cap in percent")} />
         {tr("% of the week")}
-      </label>
+      </Label>
       <span className="mrow-fill" />
       <Button variant="ghost" size="sm" onClick={onCancel}>
         {tr("Cancel")}
@@ -137,15 +133,9 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
   const [capFor, setCapFor] = useState<string | null>(null);
   const [adding, setAdding] = useState<{ again?: TeamAccount } | null>(null);
   const [addKind, setAddKind] = useState<ProviderKind | 'any' | null>(null);
+  // The preferred model's picker: a Popover under its button (Radix keeps it on screen, closes it on Esc or a click outside).
   const [picker, setPicker] = useState(false);
-  const pickerWrap = useRef<HTMLSpanElement>(null);
-  // A click or tap anywhere outside the picker (and its button) closes it.
-  useEffect(() => {
-    if (!picker) return;
-    const away = (e: PointerEvent) => !pickerWrap.current?.contains(e.target as Node) && setPicker(false);
-    document.addEventListener('pointerdown', away, true);
-    return () => document.removeEventListener('pointerdown', away, true);
-  }, [picker]);
+  const uid = useId();
   const [emailFor, setEmailFor] = useState<string | null>(null);
   const [keyFor, setKeyFor] = useState<string | null>(null);
   const [keyValue, setKeyValue] = useState('');
@@ -364,7 +354,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
     // The providers are shared by everyone of a server: only an admin edits or removes one; each person's key is their own.
     const items: Item[] = [
       ...(admin && p.accountGrants?.length ? [{ label: tr('Sharing'), run: () => setSharing((id) => id === p.id ? null : p.id) }] : []),
-      ...(!p.emailReported ? [{ label: tr('Account email'), run: () => setEmailFor(p.id) }] : []),
+      ...(!p.emailReported && !p.sharedFrom ? [{ label: tr('Account email'), run: () => setEmailFor(p.id) }] : []),
       // A provider with a sign-in of its own (Codex, Antigravity): sign in with the person's own subscription, no key.
       ...(onSignIn && p.loginCommand && signsIn(p) ? [{ label: p.ready ? tr('Sign in again') : p.signIn ? tr('Sign in with {with}', { with: p.signIn }) : tr('Sign in'), run: () => signIn(p) }] : []),
       ...(admin ? [{ label: tr('Edit'), run: () => setEdit({ id: p.id, name: p.name, baseUrl: p.baseUrl ?? '', key: p.key ?? '', keyless: !!p.keyless, models: p.models.join(' ') }) }] : []),
@@ -394,7 +384,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
         {p.accountGrants?.filter((g) => g.source !== me || sharing === p.id || (p.accountGrants?.length ?? 0) > 1).map((g) => (
           <div className="mrow-form" key={g.id}>
             <span>{g.email || personName(g.source)} · {g.owner === 'company' ? tr('Company') : personName(g.owner)}</span>
-            {g.source !== me && <span className="muted"> · {eligible(g) ? tr('Shared account · task access pending') : tr('Private account')}</span>}
+            {g.source !== me && <span className="muted"> · {eligible(g) ? tr('Shared account') : tr('Private account')}</span>}
             {p.accountGrants && p.accountGrants.length > 1 && eligible(g) &&
               <Button size="sm" variant="ghost" disabled={p.accountOrder?.[0] === g.id} onClick={() => preferAccount(p, g)}>
                 {p.accountOrder?.[0] === g.id ? tr('First choice') : tr('Use first')}
@@ -408,7 +398,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
         {emailFor === p.id && <ProviderEmailForm provider={p} onClose={() => setEmailFor(null)} onSaved={providersChanged} />}
         {keyFor === p.id && (
           <div className="mrow-form team-keyform">
-            <input
+            <Input
               className="plain"
               type="password"
               autoFocus
@@ -432,32 +422,33 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
         )}
         {editing && (
           <div className="mrow-form models-edit">
-            <label>
+            <Label htmlFor={`${uid}-name`}>
               {tr('Name')}
-              <input value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} spellCheck={false} />
-            </label>
+              <Input id={`${uid}-name`} value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} spellCheck={false} />
+            </Label>
             {urlEditable(p) && (
-              <label>
+              <Label htmlFor={`${uid}-url`}>
                 {tr('Address')}
-                <input value={edit.baseUrl} onChange={(e) => setEdit({ ...edit, baseUrl: e.target.value })} placeholder="https://…" spellCheck={false} />
-              </label>
+                <Input id={`${uid}-url`} value={edit.baseUrl} onChange={(e) => setEdit({ ...edit, baseUrl: e.target.value })} placeholder="https://…" spellCheck={false} />
+              </Label>
             )}
             {/* A custom endpoint's key name (issue #874): an address on the internet always gets one; Enter key then stores the key. */}
             {p.kind === 'anthropic' && !edit.keyless && (
-              <label>
+              <Label htmlFor={`${uid}-key`}>
                 {tr('Key name')}
-                <input value={edit.key} onChange={(e) => setEdit({ ...edit, key: e.target.value.toUpperCase() })} placeholder="MY_GATEWAY_KEY" /* i18n-ignore */ spellCheck={false} />
-              </label>
+                <Input id={`${uid}-key`} value={edit.key} onChange={(e) => setEdit({ ...edit, key: e.target.value.toUpperCase() })} placeholder="MY_GATEWAY_KEY" /* i18n-ignore */ spellCheck={false} />
+              </Label>
             )}
             {p.kind === 'anthropic' && (
-              <label className="models-check">
-                <input type="checkbox" checked={edit.keyless} onChange={(e) => setEdit({ ...edit, keyless: e.target.checked })} /> {tr('No key (keyless server)')}
-              </label>
+              <span className="models-check">
+                <Checkbox id={`${uid}-keyless`} checked={edit.keyless} onCheckedChange={(c) => setEdit({ ...edit, keyless: c === true })} />
+                <Label htmlFor={`${uid}-keyless`}>{tr('No key (keyless server)')}</Label>
+              </span>
             )}
-            <label>
+            <Label htmlFor={`${uid}-models`}>
               {tr('Models shown first in the model picker (space-separated)')}
-              <textarea rows={3} value={edit.models} onChange={(e) => setEdit({ ...edit, models: e.target.value })} spellCheck={false} />
-            </label>
+              <Textarea id={`${uid}-models`} rows={3} value={edit.models} onChange={(e) => setEdit({ ...edit, models: e.target.value })} spellCheck={false} />
+            </Label>
             <div className="mrow-actions">
               <Button variant="ghost" size="sm" onClick={() => setEdit(null)}>
                 {tr('Cancel')}
@@ -478,7 +469,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
           primary action, Add provider (A), on the right; it wraps under the text on a narrow window. */}
       <SetTitle title={tr('AI models')}>
         <span className="pcards-head-acts">
-          <Button variant="ghost" size="sm" className={loading ? 'busy' : undefined} icon={loading ? <span className="spin sm" /> : <I.refresh />} onClick={() => !loading && load(true)} tip={tr('Check the usage again · R')}>
+          <Button variant="ghost" size="sm" busy={loading} icon={<I.refresh />} onClick={() => load(true)} tip={tr('Check the usage again · R')}>
             {tr('Refresh')}
           </Button>
           <Button variant="primary" size="sm" icon={<I.plus />} kbd="A" onClick={() => setAddKind('any')} tip={tr('Add an AI provider or agent · A')}>
@@ -491,21 +482,21 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
         <div className="mtop-line">
           <TopLabel label={tr('Preferred AI model')} info={tr('The model new tasks start on. Automatic picks one for each task by how hard it looks. A model you pick in a task wins there.')} />
           <span className="mtop-ctl">
-            <span className="rowmenu" ref={pickerWrap}>
-              <button type="button" className="models-select" onClick={() => setPicker((o) => !o)} data-tip={tr('Change the preferred model · M')} aria-haspopup="dialog">
+            <Popover open={picker} onOpenChange={setPicker}>
+              <PopoverTrigger asChild>
+              <Button variant="ghost" size="sm" className="models-select" tip={tr('Change the preferred model · M')}>
                 {current && (() => {
                   const prov = providers.find((p) => p.id === current.provider);
                   const kind = prov ? logoKey(prov) : cached.providerKind(current.provider);
                   return kind ? <Logo kind={kind} size={14} /> : null;
                 })()}
                 {current ? (models.length || providers.length ? modelName(models, providers, current) : cached.label(current)) : tr('Model')} <span className="muted">▾</span>
-              </button>
-              {picker && (
-                <span className="mpicker" ref={keepOnScreen}>
-                  <ModelPicker className="pick" auto models={models} providers={providers.filter((p) => p.ready || p.id === 'claude')} current={current ?? AUTO_PICK} onClose={() => setPicker(false)} onPick={pickDefault} />
-                </span>
-              )}
-            </span>
+              </Button>
+              </PopoverTrigger>
+              <PopoverContent className="mpicker" collisionPadding={8}>
+                <ModelPicker className="pick" auto models={models} providers={providers.filter((p) => p.ready || p.id === 'claude')} current={current ?? AUTO_PICK} onClose={() => setPicker(false)} onPick={pickDefault} />
+              </PopoverContent>
+            </Popover>
           </span>
         </div>
         {isAutoPick(current) && (
@@ -611,9 +602,10 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
 
       <div className="dialog-bar">
         <span className="composer-hint">
-          <span className="hint-item"><kbd>A</kbd> {tr('add')}</span>
-          <span className="hint-item"><kbd>M</kbd> {tr('default')}</span>
-          <span className="hint-item"><kbd>O</kbd> {tr('next subscription')}</span>
+          <span className="hint-item"><Kbd>A</Kbd> {tr('add')}</span>
+          <span className="hint-item"><Kbd>M</Kbd> {tr('default')}</span>
+          <span className="hint-item"><Kbd>O</Kbd> {tr('next subscription')}</span>
+          <span className="hint-item"><Kbd>J</Kbd><Kbd>K</Kbd> {tr('provider')}</span>
         </span>
         <span className="mrow-fill" />
         <CloseButton onClose={onClose} />

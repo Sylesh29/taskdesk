@@ -10,7 +10,7 @@ import { ModelPicker, optionsOf } from './ModelPicker.tsx';
 import { triggerDetail, validTraits, type Traits } from './modeloptions.ts';
 import { stickyTraits } from './modelpicker.ts';
 import { I } from './icons.tsx';
-import { DictationState, useDictation, useVoice, VoiceBar, VoiceError, VoiceMic, isVoiceKey } from './Voice.tsx';
+import { DictationState, useDictation, useVoice, VoiceBar, VoiceError, VoiceLive, VoiceMic, isVoiceKey } from './Voice.tsx';
 import { around, dictate, insertAt, joinSaid, showBox, takeWorking } from './voicetext.ts';
 import type { Recording } from './voice.ts';
 import { folderName, tildify } from './md.tsx';
@@ -21,9 +21,11 @@ import { atTrigger, insertFolder } from './folderrefs.ts';
 import { isServerMode } from './mode.ts';
 import { getCaps } from './caps.ts';
 import { REPEAT_OFF, repeatWords, toCron, type Repeat } from './repeat.ts';
-import { RepeatPicker } from './Repeat.tsx';
+import { PickPopover, RepeatPicker } from './Repeat.tsx';
 import { useT } from './i18n.ts';
-import { Notice, Empty, Chip } from "./ui.tsx";
+import { Notice, Empty, Chip, Button, IconButton, Kbd } from "./ui.tsx";
+import { Input } from "./components/ui/input.tsx";
+import { Textarea } from "./components/ui/textarea.tsx";
 import { chipClass } from "./ui/classes.ts";
 
 /**
@@ -91,10 +93,12 @@ export function FolderPicker({ folders, current, onPick, onClose }: { folders: F
 
   let lastSection = '';
   return (
-    <div className="pick" role="dialog" aria-label={tr('Choose a folder')}>
-      <input
+    <div className="pick">
+      <Input
+        bare
         autoFocus
         className="pick-search"
+        aria-label={tr('Search folders, or type a path')}
         placeholder={tr('Search folders, or type a path')}
         value={q}
         spellCheck={false}
@@ -238,6 +242,9 @@ export function NewSession({ onCancel, onStart, error: startError, developer = t
       .catch(() => setInfo(null));
   }, [cwd]);
 
+  // The pickers open at the composer box (their frame), below it, as before.
+  const composerRef = useRef<HTMLDivElement>(null);
+  const frame = useRef({ getBoundingClientRect: () => composerRef.current?.getBoundingClientRect() ?? new DOMRect() });
   const closePicker = () => {
     setPicker(null);
     textRef.current?.focus();
@@ -285,6 +292,7 @@ export function NewSession({ onCancel, onStart, error: startError, developer = t
     if (rec) dictate('new', rec, around(textRef.current, document.activeElement === textRef.current));
   });
   const dictation = useDictation('new');
+  const liveText = [dictation.preview, voice.live].map((s) => s.trim()).filter(Boolean).join(' ');
   const voiceRef = useRef(voice);
   voiceRef.current = voice;
   useEffect(
@@ -440,24 +448,30 @@ export function NewSession({ onCancel, onStart, error: startError, developer = t
 
   // Repeat (web/repeat.ts): a chip in both rows, folders (Developer) and projects.
   const repeatChip = !privateOn && (
-                <span className="ns-pop">
-                  <Chip on={repeat.kind !== 'off'} onClick={() => setPicker(picker === 'repeat' ? null : 'repeat')} data-tip={repeat.kind === 'off' ? tr('Repeat: run this task again on a schedule · ⇧⌘E') : tr('Repeats: the first run is now · ⇧⌘E')}>
-                    <I.repeat />
-                    <span>{repeatWords(repeat, tr)}</span>
-                    <span className="caret" />
-                  </Chip>
-                  {picker === 'repeat' && (
-                    <RepeatPicker
-                      value={repeat}
-                      onClose={closePicker}
-                      onDone={(r) => {
-                        setRepeat(r);
-                        setPrivateError(null);
-                        closePicker();
-                      }}
-                    />
-                  )}
-                </span>
+                <PickPopover
+                  open={picker === 'repeat'}
+                  onOpenChange={(o) => (o ? setPicker('repeat') : closePicker())}
+                  label={tr('Repeat')}
+                  align="center"
+                  returnFocus={false}
+                  trigger={
+                    <Chip on={repeat.kind !== 'off'} data-tip={repeat.kind === 'off' ? tr('Repeat: run this task again on a schedule · ⇧⌘E') : tr('Repeats: the first run is now · ⇧⌘E')}>
+                      <I.repeat />
+                      <span>{repeatWords(repeat, tr)}</span>
+                      <span className="caret" />
+                    </Chip>
+                  }
+                >
+                  <RepeatPicker
+                    value={repeat}
+                    onClose={closePicker}
+                    onDone={(r) => {
+                      setRepeat(r);
+                      setPrivateError(null);
+                      closePicker();
+                    }}
+                  />
+                </PickPopover>
   );
 
   return (
@@ -524,7 +538,7 @@ export function NewSession({ onCancel, onStart, error: startError, developer = t
                   <span>{tr('New project…')}</span>
                 </Chip>
               ) : (
-                <input
+                <Input
                   className={chipClass(false, "md", false, "ns-chip-input")}
                   autoFocus
                   value={newProject}
@@ -557,7 +571,7 @@ export function NewSession({ onCancel, onStart, error: startError, developer = t
             </div>
           )}
           <div className="new-inner ns-bottom">
-            <div className={`composer big ${incognito ? 'incognito' : privateOn ? 'private' : ''}`}>
+            <div ref={composerRef} className={`composer big ${incognito ? 'incognito' : privateOn ? 'private' : ''}`}>
               {files.chips}
               {files.picker}
               {folderPick && (
@@ -570,8 +584,10 @@ export function NewSession({ onCancel, onStart, error: startError, developer = t
                   }}
                 />
               )}
-              <textarea
+              <Textarea
+                bare
                 ref={textRef}
+                className={liveText && !prompt ? 'has-live' : undefined}
                 onPaste={files.onPaste}
                 autoFocus
                 value={prompt}
@@ -591,6 +607,7 @@ export function NewSession({ onCancel, onStart, error: startError, developer = t
                   }
                 }}
               />
+              <VoiceLive text={liveText} onFocus={() => textRef.current?.focus()} />
               <RefChips
                 target={textRef}
                 text={prompt}
@@ -607,14 +624,35 @@ export function NewSession({ onCancel, onStart, error: startError, developer = t
               <VoiceError voice={voice} />
               <div className="composer-bar">
                 <span className="bar-left">
-                  <button type="button" className="icon-btn sm" onClick={files.pick} data-tip={tr('Attach files (or drop or paste them)')} aria-label={tr('Attach files')}>
+                  <IconButton size="sm" onClick={files.pick} tip={tr('Attach files (or drop or paste them)')} label={tr('Attach files')}>
                     <I.clip />
-                  </button>
-                  {!incognito && developer && <button type="button" className={`pill ${picker === 'folder' ? 'on' : ''}`} onClick={() => setPicker(picker === 'folder' ? null : 'folder')} data-tip={cwd === AUTO_FOLDER ? `${tr(AUTO_HINT)} · ⌘O` : tr('Folder · ⌘O')}>
-                    <I.folder />
-                    <span className="pill-text">{cwd === AUTO_FOLDER ? tr('Auto folder') : cwd ? folderName(cwd) : tr('Choose folder')}</span>
-                    <span className="caret" />
-                  </button>}
+                  </IconButton>
+                  {!incognito && developer && (
+                    <PickPopover
+                      open={picker === 'folder'}
+                      onOpenChange={(o) => (o ? setPicker('folder') : closePicker())}
+                      frame={frame}
+                      label={tr('Choose a folder')}
+                      returnFocus={false}
+                      trigger={
+                        <Button variant="ghost" size="sm" className={`pill ${picker === 'folder' ? 'on' : ''}`} tip={cwd === AUTO_FOLDER ? `${tr(AUTO_HINT)} · ⌘O` : tr('Folder · ⌘O')}>
+                          <I.folder />
+                          <span className="pill-text">{cwd === AUTO_FOLDER ? tr('Auto folder') : cwd ? folderName(cwd) : tr('Choose folder')}</span>
+                          <span className="caret" />
+                        </Button>
+                      }
+                    >
+                      <FolderPicker
+                        folders={folders}
+                        current={cwd}
+                        onClose={closePicker}
+                        onPick={(p) => {
+                          setCwd(p);
+                          closePicker();
+                        }}
+                      />
+                    </PickPopover>
+                  )}
                   {!incognito && developer && info?.exists && info.branch && (
                     <span className="pill flat" title={tr('Current branch of this folder. The agent decides if it needs its own worktree.')}>
                       <I.branch />
@@ -626,80 +664,86 @@ export function NewSession({ onCancel, onStart, error: startError, developer = t
                 </span>
                 <span className="bar-right">
                   {!privateOn && !incognito && developer && places && places.length > 1 && (
-                    <button
-                      type="button"
-                      className={`pill ${picker === 'place' ? 'on' : ''} ${places.find((p) => p.id === placeId)?.status.ok === false ? 'bad' : ''}`}
-                      onClick={() => setPicker(picker === 'place' ? null : 'place')}
-                      data-tip={tr('Where the agent runs · ⇧⌘P')}
+                    <PickPopover
+                      open={picker === 'place'}
+                      onOpenChange={(o) => (o ? setPicker('place') : closePicker())}
+                      frame={frame}
+                      align="end"
+                      label={tr('Where the agent runs')}
+                      returnFocus={false}
+                      trigger={
+                        <Button variant="ghost" size="sm" className={`pill ${picker === 'place' ? 'on' : ''} ${places.find((p) => p.id === placeId)?.status.ok === false ? 'bad' : ''}`} tip={tr('Where the agent runs · ⇧⌘P')}>
+                          <I.server />
+                          <span className="pill-text">{placeName(places, placeId)}</span>
+                          <span className="caret" />
+                        </Button>
+                      }
                     >
-                      <I.server />
-                      <span className="pill-text">{placeName(places, placeId)}</span>
-                      <span className="caret" />
-                    </button>
+                      <PlacePicker
+                        places={places}
+                        current={placeId}
+                        onClose={closePicker}
+                        onPick={(id) => {
+                          setPlace(id);
+                          closePicker();
+                        }}
+                      />
+                    </PickPopover>
                   )}
                   {/* Developer off: every task on the default (Automatic); the model picker is Developer detail. */}
-                  {developer && <button type="button" className={`pill ${picker === 'model' ? 'on' : ''}`} onClick={() => setPicker(picker === 'model' ? null : 'model')} data-tip={tr('Model · ⇧⌘M')}>
-                    <span className="pill-text">{modelLabel}</span>
-                    <span className="caret" />
-                  </button>}
+                  {developer && (
+                    <PickPopover
+                      open={picker === 'model'}
+                      onOpenChange={(o) => (o ? setPicker('model') : closePicker())}
+                      frame={frame}
+                      align="end"
+                      label={tr('Choose a model')}
+                      returnFocus={false}
+                      trigger={
+                        <Button variant="ghost" size="sm" className={`pill ${picker === 'model' ? 'on' : ''}`} tip={tr('Model · ⇧⌘M')}>
+                          <span className="pill-text">{modelLabel}</span>
+                          <span className="caret" />
+                        </Button>
+                      }
+                    >
+                      <ModelPicker
+                        className=""
+                        models={models}
+                        providers={providers}
+                        only={incognito ? 'claude' : undefined}
+                        current={shownModel ?? AUTO_PICK}
+                        auto
+                        docked
+                        traits={shownTraits}
+                        onTraits={setTraits}
+                        onClose={closePicker}
+                        onPick={(p, t) => {
+                          setPicked(p);
+                          setTraits(t ?? {});
+                        }}
+                      />
+                    </PickPopover>
+                  )}
                   {/* Dictation as one pill next to Start: recording (× · time · wave · ✓), then "Transcribing…". */}
                   {voice.recording ? <VoiceBar voice={voice} /> : <DictationState box="new" />}
                   {!privateOn && !dictation.working && <VoiceMic voice={voice} />}
-                  {!voice.recording && <button type="button" className="send" disabled={(!prompt.trim() && !dictation.working) || (!privateOn && !incognito && cwd !== AUTO_FOLDER && !info?.exists)} onClick={() => void submit()} data-tip={dictation.working ? tr('Start: the dictated text follows once it is written down · ↵') : tr('Start · ↵')} aria-label={tr('Start##verb')}>
-                    <I.arrowUp />
-                  </button>}
+                  {!voice.recording && (
+                    <Button variant="primary" className="send" disabled={(!prompt.trim() && !dictation.working) || (!privateOn && !incognito && cwd !== AUTO_FOLDER && !info?.exists)} onClick={() => void submit()} tip={dictation.working ? tr('Start: the dictated text follows once it is written down · ↵') : tr('Start · ↵')} aria-label={tr('Start##verb')}>
+                      <I.arrowUp />
+                    </Button>
+                  )}
                 </span>
               </div>
-              {picker === 'folder' && (
-                <FolderPicker
-                  folders={folders}
-                  current={cwd}
-                  onClose={closePicker}
-                  onPick={(p) => {
-                    setCwd(p);
-                    closePicker();
-                  }}
-                />
-              )}
-              {picker === 'place' && places && (
-                <PlacePicker
-                  places={places}
-                  current={placeId}
-                  onClose={closePicker}
-                  onPick={(id) => {
-                    setPlace(id);
-                    closePicker();
-                  }}
-                />
-              )}
-              {picker === 'model' && (
-                <ModelPicker
-                  models={models}
-                  providers={providers}
-                  only={incognito ? 'claude' : undefined}
-                  current={shownModel ?? AUTO_PICK}
-                  auto
-                  docked
-                  traits={shownTraits}
-                  onTraits={setTraits}
-                  onClose={closePicker}
-                  onPick={(p, t) => {
-                    setPicked(p);
-                    setTraits(t ?? {});
-                  }}
-                />
-              )}
             </div>
             {error && <Notice tone="danger" inline className="new-error">{error}</Notice>}
             <div className="composer-hint">
-              <span className="hint-item"><kbd>↵</kbd> {tr('start')}</span>
-              <span className="hint-item"><kbd>⇧↵</kbd> {tr('new line')}</span>
-              <span className="hint-item"><kbd>esc</kbd> {tr('back')}</span>
+              <span className="hint-item"><Kbd>↵</Kbd> {tr('start')}</span>
+              <span className="hint-item"><Kbd>⇧↵</Kbd> {tr('new line')}</span>
+              <span className="hint-item"><Kbd>esc</Kbd> {tr('back')}</span>
             </div>
           </div>
         </div>
       </div>
-      {picker && <div className="pick-scrim" onMouseDown={closePicker} />}
     </div>
   );
 }

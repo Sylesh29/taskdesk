@@ -3,11 +3,16 @@
 // puts its chat on the right). Taskdesk reads the channels itself (server/inboxsync.ts), no agent fills the list. Keys: J/K move, ↵ opens, E archive, H later, / search (inboxsearch.ts), Esc back; in a thread ↵ sends the draft,
 // R replies to the sender, ↵ replies to all, F forwards (like Superhuman), U marks it unread, A asks the agent about
 // the thread, J/K the next and previous thread. Mail shows as it looks (MailBody.tsx). The rules are in inbox-rules.ts.
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, type InboxAuto, type InboxRemoteHit, type InboxSearchResult, type ProviderStatus } from "./api.ts";
 import { I, RowMark } from "./icons.tsx";
 import type { RowMark as RowMarkKind } from "./rowstatus.ts";
-import { Button, Chip, CloseX, Empty, IconButton, Notice, Segmented, Select, Spinner } from "./ui.tsx";
+import { Button, Chip, CloseX, Empty, IconButton, Notice, Segmented, Select, Shimmer, Switch, Kbd, SkeletonRows } from "./ui.tsx";
+import { Button as UiButton } from "./components/ui/button.tsx";
+import { Input } from "./components/ui/input.tsx";
+import { Textarea } from "./components/ui/textarea.tsx";
+import { Label } from "./components/ui/label.tsx";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./components/ui/collapsible.tsx";
 import { ago, Md } from "./md.tsx";
 import {
   avatarHue,
@@ -34,7 +39,7 @@ import {
   type InboxThread,
   type InboxView,
 } from "./inbox-rules.ts";
-import { isTyping } from "./typing.ts";
+import { isTyping, inOverlay } from "./typing.ts";
 import { highlight, marksOf, parseSearch, searchThreads, snippetOf } from "./inboxsearch.ts";
 import { quote, recordCant, undoable } from "./undo.ts";
 import { getLang, langLocale, t as tMod, useT, useTN, whenAt } from "./i18n.ts";
@@ -47,6 +52,10 @@ import { cachedSlack, loadSlack, patchSlack, prefetchSlack, viewKey } from "./sl
 /** How long a conversation waits for the first read of its Slack look before it shows the plain text. */
 const SLACK_WAIT_MS = 4000;
 import { SlackCompose } from "./SlackCompose.tsx";
+import { CalendarPane, localZone } from "./InboxCalendar.tsx";
+import { dayOf, shiftDay } from "./inboxcalendar.ts";
+/** The Inbox page's width from which the calendar pane stands beside the list; narrower, it opens over the list. */
+const CAL_BESIDE = 900;
 import { emojify, toggleReaction, toSlackText, type Member } from "./slackview.ts";
 import type { SlackView } from "../kit/lib/slackview.mjs";
 import { fileSize, formatAddr, parseAddrs, recipientsLine, replyRecipients } from "./mailview.ts";
@@ -56,6 +65,21 @@ import { SnippetBox } from "./Snippets.tsx";
 import { addRecipients } from "./snippets.ts";
 import { INBOX_RESTORE, RemindControl, ScheduledView, sendTimed, takeRestore, ThreadTiming, TimePicker, useOutbox } from "./SendTiming.tsx";
 import { noReplyFirst, noReplyIds, type Remind } from "./sendlater.ts";
+
+/** A part that opens and closes (shadcn's Collapsible, instead of <details>): a quiet button with a chevron, and its
+ *  panel under it. */
+function Disclosure({ label, className, children }: { label: ReactNode; className?: string; children: ReactNode }) {
+  return (
+    <Collapsible className={`disclosure ${className ?? ""}`}>
+      <CollapsibleTrigger asChild>
+        <Button variant="ghost" size="sm" className="disclosure-btn">
+          <I.chevron /> {label}
+        </Button>
+      </CollapsibleTrigger>
+      <CollapsibleContent className="disclosure-body">{children}</CollapsibleContent>
+    </Collapsible>
+  );
+}
 
 type MailMsg = NonNullable<Awaited<ReturnType<typeof api.inboxMail>>["messages"]>[number];
 /** What the compose under the thread does: Reply (sender), Reply all, or Forward; `msg` the message it answers. */
@@ -673,16 +697,35 @@ export function InboxList(props: {
     },
     [flash, tr],
   );
+  // The calendar pane (InboxCalendar.tsx, docs/inbox.md "Calendar"): 0 shows or hides it. Beside the list while the page
+  // is wide enough (kept on this device); narrower, the pane leaves the row and 0 opens it over the list (not kept).
+  const pageRef = useRef<HTMLDivElement>(null);
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    const el = pageRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(([e]) => setNarrow(e.contentRect.width < CAL_BESIDE));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const [calKept, setCalKept] = useKept<boolean>("inbox:calendar", false);
+  const [calOver, setCalOver] = useState(false);
+  const calShown = narrow ? calOver : calKept;
+  const [calDay, setCalDay] = useState(() => dayOf(Date.now(), localZone()));
+  const toggleCal = useCallback(() => (narrow ? setCalOver((v) => !v) : setCalKept(!calKept)), [narrow, calKept, setCalKept]);
+  const calStep = useCallback((by: number) => setCalDay((d) => (by ? shiftDay(d, by) : dayOf(Date.now(), localZone()))), []);
   // The selected conversation, for ⌘K (inboxcommands.ts): the search's cursor while searching, else the list's.
   const selected = searching ? found.local.find((x) => x.id === scurKey) ?? null : view === "channels" ? null : cur ?? null;
   useEffect(() => {
-    setInboxSel({ thread: selected, open: false, starred: null, sources, splits: view === "inbox" ? splits.map((x) => ({ id: x.id, name: splitLabel(x, tr) })) : undefined, query: searching && q ? q : undefined });
-  }, [selected, sources, splits, view, searching, q, tr]);
+    setInboxSel({ thread: selected, open: false, starred: null, sources, splits: view === "inbox" ? splits.map((x) => ({ id: x.id, name: splitLabel(x, tr) })) : undefined, query: searching && q ? q : undefined, calendar: calShown });
+  }, [selected, sources, splits, view, searching, q, tr, calShown]);
   useEffect(() => () => setInboxSel(null), []);
   /** One command of ⌘K or a key (inboxcommands.ts) on the selected conversation, or on the list itself. */
   const act = useCallback(
     (a: InboxAct) => {
       if (a === "compose") return void window.dispatchEvent(new Event(INBOX_COMPOSE));
+      if (a === "calendar") return toggleCal();
+      if (a === "calendar:prev" || a === "calendar:next" || a === "calendar:today") return calStep(a === "calendar:prev" ? -1 : a === "calendar:next" ? 1 : 0);
       if (a === "search") return openSearch();
       if (a.startsWith("view:")) return closeSearch(), setView(a.slice(5) as InboxView | "channels" | "scheduled");
       if (a === "splits:next" || a === "splits:prev") return closeSearch(), goSplit(stepSplit(splits, split.id, a === "splits:next" ? 1 : -1));
@@ -704,7 +747,7 @@ export function InboxList(props: {
         props.onOpen(t.id);
       }
     },
-    [selected, done, markRead, openSearch, closeSearch, setView, setSource, searching, props, splits, split.id, goSplit, q, splitFromSearch],
+    [selected, done, markRead, openSearch, closeSearch, setView, setSource, searching, props, splits, split.id, goSplit, q, splitFromSearch, toggleCal, calStep],
   );
   useEffect(() => {
     const on = (e: Event) => act((e as CustomEvent<InboxAct>).detail);
@@ -714,12 +757,21 @@ export function InboxList(props: {
 
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
+      if (inOverlay(e)) return; // an open dropdown or menu has its own keys
       if (typing() || e.metaKey || e.ctrlKey || e.altKey || document.querySelector(".scrim")) return;
       const take = () => {
         e.preventDefault();
         e.stopPropagation();
       };
       const k = e.key;
+      // The calendar pane: 0 shows or hides it; while it shows, ← → step a day (→ leaves the toast's Next task alone), T today.
+      if (k === "0") return take(), toggleCal();
+      if (calShown && !e.shiftKey) {
+        if (k === "ArrowLeft") return take(), calStep(-1);
+        if (k === "ArrowRight" && !document.querySelector(".toast-btn.go")) return take(), calStep(1);
+        if (k === "t") return take(), calStep(0);
+        if (k === "Escape" && narrow) return take(), setCalOver(false);
+      }
       if (k === "/" && view !== "channels") return take(), openSearch();
       if (k === "c" && sources.some((x) => x.channel === "email" && x.connector)) return take(), act("compose");
       if (k === "O" && selected?.url) return take(), act("open");
@@ -753,7 +805,7 @@ export function InboxList(props: {
     };
     window.addEventListener("keydown", on, true);
     return () => window.removeEventListener("keydown", on, true);
-  }, [list, live, cur, view, done, props, searching, openSearch, closeSearch, stepSearch, openKey, scurKey, found.local, act, selected, sources, splits, split.id, goSplit, askRow]);
+  }, [list, live, cur, view, done, props, searching, openSearch, closeSearch, stepSearch, openKey, scurKey, found.local, act, selected, sources, splits, split.id, goSplit, askRow, toggleCal, calStep, calShown, narrow]);
 
   const counts = useMemo(() => sourceCounts(threads, now), [threads, now]);
 
@@ -885,7 +937,7 @@ export function InboxList(props: {
 
   let lastGroup = "";
   return (
-    <div className="ib-page">
+    <div className="ib-page" ref={pageRef}>
       <header className="ib-head">
         <h1>{tr("Inbox")}</h1>
         <Segmented as="nav" tabs className="ib-views" label={tr("Views")} value={view} onChange={setView} options={[{ value: "inbox", label: tr("Inbox") }, { value: "done", label: tr("Archive") }, { value: "snoozed", label: tr("Later") }, { value: "scheduled", label: tr("Scheduled") }]} />
@@ -900,96 +952,107 @@ export function InboxList(props: {
             <I.search />
           </IconButton>
         )}
-        <button type="button" className={`btn sm ib-chan ${view === "channels" ? "on" : ""}`} aria-label={tr("Channels and style")} data-tip={tr("Channels and style")} onClick={() => setView(view === "channels" ? "inbox" : "channels")}>
+        <IconButton label={calShown ? tr("Hide the calendar") : tr("Show the calendar")} tip={calShown ? tr("Hide the calendar · 0") : tr("Show the calendar · 0")} on={calShown} onClick={toggleCal}>
+          <I.calendar />
+        </IconButton>
+        <Button size="sm" className="ib-chan" aria-pressed={view === "channels"} aria-label={tr("Channels and style")} tip={tr("Channels and style")} onClick={() => setView(view === "channels" ? "inbox" : "channels")}>
           <I.gear /> <span className="ib-chan-label">{tr("Channels and style")}</span>
-        </button>
+        </Button>
       </header>
-      {searching && view !== "channels" && (
-        <div className="ib-search">
-          <I.search />
-          <input
-            ref={searchBox}
-            // Back from a result: the results keep the keys (J/K); a new search starts in the field.
-            autoFocus={!q}
-            value={query ?? ""}
-            onChange={(e) => (setQuery(e.target.value), setScur(null))}
-            onKeyDown={onSearchKey}
-            placeholder={tr("Search: words, from:, subject:, is:unread, has:attachment…")}
-            aria-label={tr("Search the Inbox")}
-            spellCheck={false}
-          />
-          {asking === q && !!q && <Spinner size="sm" label={tr("Searching your mailbox…")} />}
-          {!!q && (
-            <Button size="sm" tip={tr("Keep this search as a tab of the Inbox")} onClick={() => splitFromSearch(q)}>
-              <I.split /> {tr("Make a split")}
-            </Button>
+      <div className="ib-cols">
+        <div className="ib-colmain">
+          {searching && view !== "channels" && (
+            <div className="ib-search">
+              <I.search />
+              <Input
+                bare
+                ref={searchBox}
+                // Back from a result: the results keep the keys (J/K); a new search starts in the field.
+                autoFocus={!q}
+                value={query ?? ""}
+                onChange={(e) => (setQuery(e.target.value), setScur(null))}
+                onKeyDown={onSearchKey}
+                placeholder={tr("Search: words, from:, subject:, is:unread, has:attachment…")}
+                aria-label={tr("Search the Inbox")}
+                spellCheck={false}
+              />
+              {asking === q && !!q && <Shimmer className="ib-search-wait">{tr("Searching…")}</Shimmer>}
+              {!!q && (
+                <Button size="sm" tip={tr("Keep this search as a tab of the Inbox")} onClick={() => splitFromSearch(q)}>
+                  <I.split /> {tr("Make a split")}
+                </Button>
+              )}
+              <CloseX label={tr("Close the search")} tip={tr("Close the search · Esc")} onClick={closeSearch} />
+            </div>
           )}
-          <CloseX label={tr("Close the search")} tip={tr("Close the search · Esc")} onClick={closeSearch} />
+          {view === "inbox" && !searching && !!sources.length && (
+            <SplitTabs
+              splits={splits}
+              lists={lists}
+              cur={split.id}
+              onPick={goSplit}
+              editing={editSplits}
+              onEdit={() => setEditSplits(!editSplits)}
+              onSearch={openSearch}
+            />
+          )}
+          {view === "inbox" && !searching && editSplits && <SplitEditor splits={splits} save={saveSplits} onClose={() => setEditSplits(false)} onSearch={openSearch} />}
+          {view !== "channels" && !searching && sources.length > 1 && (
+            <div className="ib-filter">
+              <Chip on={!src} onClick={() => setSource(null)}>
+                {tr("All")}
+              </Chip>
+              {sources.map((s) => (
+                <Chip on={src === s.id} key={s.id} onClick={() => setSource(src === s.id ? null : s.id)}>
+                  <SrcBadge s={s} small /> {s.label || s.account}
+                  {!!counts.get(s.id) && <span className="ib-n">{counts.get(s.id)}</span>}
+                </Chip>
+              ))}
+            </div>
+          )}
+          {!data ? (
+            <SkeletonRows rows={8} className="ib-loading" label={tr("Loading…")} />
+          ) : !sources.length ? (
+            <SetupCard flash={flash} />
+          ) : view === "channels" ? (
+            <Channels sources={sources} auto={data.auto} rules={data.rules ?? ""} flash={flash} />
+          ) : searching ? (
+            searchBody()
+          ) : view === "scheduled" ? (
+            <ScheduledView sources={sources} threads={threads} onOpen={props.onOpen} flash={flash} badge={(s) => <SrcBadge s={s} small />} />
+          ) : !list.length ? (
+            <Empty
+              page
+              icon={view === "inbox" && sources.length ? <I.check /> : view === "snoozed" ? <I.clock /> : <I.tray />}
+              title={view === "inbox" ? (sources.length ? (splits.length > 1 ? tr("{split} is empty", { split: splitLabel(split, tr) }) : tr("Inbox zero")) : tr("No channel yet")) : view === "done" ? tr("Nothing archived yet") : tr("Nothing for later")}
+            >
+              {view !== "inbox" ? "" : sources.length ? tr("New messages come in here by themselves, every 2 minutes.") : tr("Add a channel under Channels and style.")}
+            </Empty>
+          ) : (
+            <div className="ib-list" role="listbox" aria-label={tr("Conversations")}>
+              {list.map((t) => {
+                const g = view === "inbox" ? (noReply.has(t.id) ? tr("No reply yet") : tr(GROUPS.find((x) => x.state === t.state)?.label ?? "")) : "";
+                const head = g && g !== lastGroup ? ((lastGroup = g), g) : null;
+                return threadRow(t, { rowView: view, sel: cur?.id === t.id, hover: () => setCursor(t.id), head, leaving: leaving.has(t.id) });
+              })}
+            </div>
+          )}
         </div>
-      )}
-      {view === "inbox" && !searching && !!sources.length && (
-        <SplitTabs
-          splits={splits}
-          lists={lists}
-          cur={split.id}
-          onPick={goSplit}
-          editing={editSplits}
-          onEdit={() => setEditSplits(!editSplits)}
-          onSearch={openSearch}
-        />
-      )}
-      {view === "inbox" && !searching && editSplits && <SplitEditor splits={splits} save={saveSplits} onClose={() => setEditSplits(false)} onSearch={openSearch} />}
-      {view !== "channels" && !searching && sources.length > 1 && (
-        <div className="ib-filter">
-          <Chip on={!src} onClick={() => setSource(null)}>
-            {tr("All")}
-          </Chip>
-          {sources.map((s) => (
-            <Chip on={src === s.id} key={s.id} onClick={() => setSource(src === s.id ? null : s.id)}>
-              <SrcBadge s={s} small /> {s.label || s.account}
-              {!!counts.get(s.id) && <span className="ib-n">{counts.get(s.id)}</span>}
-            </Chip>
-          ))}
-        </div>
-      )}
-      {!data ? (
-        <Empty page>{tr("Loading…")}</Empty>
-      ) : !sources.length ? (
-        <SetupCard flash={flash} />
-      ) : view === "channels" ? (
-        <Channels sources={sources} auto={data.auto} rules={data.rules ?? ""} flash={flash} />
-      ) : searching ? (
-        searchBody()
-      ) : view === "scheduled" ? (
-        <ScheduledView sources={sources} threads={threads} onOpen={props.onOpen} flash={flash} badge={(s) => <SrcBadge s={s} small />} />
-      ) : !list.length ? (
-        <Empty
-          page
-          icon={view === "inbox" && sources.length ? <I.check /> : view === "snoozed" ? <I.clock /> : <I.tray />}
-          title={view === "inbox" ? (sources.length ? (splits.length > 1 ? tr("{split} is empty", { split: splitLabel(split, tr) }) : tr("Inbox zero")) : tr("No channel yet")) : view === "done" ? tr("Nothing archived yet") : tr("Nothing for later")}
-        >
-          {view !== "inbox" ? "" : sources.length ? tr("New messages come in here by themselves, every 2 minutes.") : tr("Add a channel under Channels and style.")}
-        </Empty>
-      ) : (
-        <div className="ib-list" role="listbox" aria-label={tr("Conversations")}>
-          {list.map((t) => {
-            const g = view === "inbox" ? (noReply.has(t.id) ? tr("No reply yet") : tr(GROUPS.find((x) => x.state === t.state)?.label ?? "")) : "";
-            const head = g && g !== lastGroup ? ((lastGroup = g), g) : null;
-            return threadRow(t, { rowView: view, sel: cur?.id === t.id, hover: () => setCursor(t.id), head, leaving: leaving.has(t.id) });
-          })}
-        </div>
-      )}
+        {calShown && <CalendarPane day={calDay} setDay={setCalDay} now={now} full={narrow} onClose={() => (narrow ? setCalOver(false) : setCalKept(false))} onChannels={() => (setCalOver(false), closeSearch(), setView("channels"))} />}
+      </div>
       <footer className="ib-keys muted">
-        <span>{tn("{keys} move", { keys: <><kbd>J</kbd><kbd>K</kbd></> })}</span>
-        <span>{tn("{key} open", { key: <kbd>↵</kbd> })}</span>
-        <span>{tn("{key} archive", { key: <kbd>E</kbd> })}</span>
-        <span>{tn("{key} later", { key: <kbd>H</kbd> })}</span>
-        {view === "inbox" && splits.length > 1 && <span>{tn("{keys} splits", { keys: <><kbd>Tab</kbd><kbd>⇧Tab</kbd></> })}</span>}
-        <span>{tn("{key} search", { key: <kbd>/</kbd> })}</span>
-        <span>{tn("{key} new mail", { key: <kbd>C</kbd> })}</span>
-        <span>{tn("{key} send later", { key: <kbd>⌘⇧↵</kbd> })}</span>
-        <span>{tn("{key} commands", { key: <kbd>⌘K</kbd> })}</span>
-        <span>{searching ? tn("{key} close the search", { key: <kbd>Esc</kbd> }) : tn("{key} back", { key: <kbd>Esc</kbd> })}</span>
+        <span>{tn("{keys} move", { keys: <><Kbd>J</Kbd><Kbd>K</Kbd></> })}</span>
+        <span>{tn("{key} open", { key: <Kbd>↵</Kbd> })}</span>
+        <span>{tn("{key} archive", { key: <Kbd>E</Kbd> })}</span>
+        <span>{tn("{key} later", { key: <Kbd>H</Kbd> })}</span>
+        {view === "inbox" && splits.length > 1 && <span>{tn("{keys} splits", { keys: <><Kbd>Tab</Kbd><Kbd>⇧Tab</Kbd></> })}</span>}
+        <span>{tn("{key} search", { key: <Kbd>/</Kbd> })}</span>
+        <span>{tn("{key} new mail", { key: <Kbd>C</Kbd> })}</span>
+        <span>{tn("{key} send later", { key: <Kbd>⌘⇧↵</Kbd> })}</span>
+        <span>{tn("{key} calendar", { key: <Kbd>0</Kbd> })}</span>
+        {calShown && <span>{tn("{keys} day", { keys: <><Kbd>←</Kbd><Kbd>→</Kbd></> })}</span>}
+        <span>{tn("{key} commands", { key: <Kbd>⌘K</Kbd> })}</span>
+        <span>{searching ? tn("{key} close the search", { key: <Kbd>Esc</Kbd> }) : tn("{key} back", { key: <Kbd>Esc</Kbd> })}</span>
       </footer>
     </div>
   );
@@ -1036,7 +1099,7 @@ function Offers({ offers, reload, flash }: { offers: Offer[] | null; reload: () 
         </div>
       )}
       <p className="muted">
-        {offers.length ? tr("Another account?") : tr("No Gmail or Slack connector to add.")} {tn("Connect Gmail or Slack under Connectors ({key}); it shows here then.", { key: <kbd>⇧M</kbd> })}
+        {offers.length ? tr("Another account?") : tr("No Gmail or Slack connector to add.")} {tn("Connect Gmail or Slack under Connectors ({key}); it shows here then.", { key: <Kbd>⇧M</Kbd> })}
       </p>
       <p className="muted">
         {tn("These are your own accounts. To write with your personal assistant itself (its own WhatsApp, Telegram, Slack, Discord or mailbox), see {link}.", { link: <a href="#/settings/whatsapp">{tr("Settings › Personal assistant")}</a> })}
@@ -1105,28 +1168,12 @@ function DraftSettings({ auto, flash }: { auto?: InboxAuto; flash: Flash }) {
         <Button variant="ghost" size="sm" onClick={() => setOpen((x) => !x)}>
           {open ? tr("Close") : tr("Model")}
         </Button>
-        <button type="button" role="switch" aria-checked={on} className={`ib-switch ${on ? "on" : ""}`} onClick={() => set({ on: !on })} aria-label={tr("Drafts on their own")}>
-          <i />
-        </button>
+        <Switch checked={on} onCheckedChange={(v) => set({ on: v })} aria-label={tr("Drafts on their own")} />
       </div>
       {open && (
         <div className="row ib-auto-model">
-          <select value={auto?.provider ?? ""} onChange={(e) => set({ provider: e.target.value })} aria-label={tr("Provider")}>
-            <option value="">{tr("Your default provider")}</option>
-            {providers.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
-          <select value={auto?.model ?? ""} onChange={(e) => set({ model: e.target.value })} aria-label={tr("Model")}>
-            <option value="">{r ? tr("Cheaper model ({model})", { model: r.model }) : tr("Cheaper model")}</option>
-            {(prov?.models ?? []).map((m) => (
-              <option key={m} value={m}>
-                {m}
-              </option>
-            ))}
-          </select>
+          <Select value={auto?.provider ?? ""} onChange={(v) => set({ provider: v })} ariaLabel={tr("Provider")} options={[{ value: "", label: tr("Your default provider") }, ...providers.map((p) => ({ value: p.id, label: p.name }))]} />
+          <Select value={auto?.model ?? ""} onChange={(v) => set({ model: v })} ariaLabel={tr("Model")} options={[{ value: "", label: r ? tr("Cheaper model ({model})", { model: r.model }) : tr("Cheaper model") }, ...(prov?.models ?? []).map((m) => ({ value: m, label: m }))]} />
         </div>
       )}
     </section>
@@ -1170,7 +1217,7 @@ function SortRules({ rules, flash }: { rules: string; flash: Flash }) {
       </div>
       {editing ? (
         <div className="ib-style-edit">
-          <textarea value={text} onChange={(e) => setText(e.target.value)} rows={16} placeholder={tr("## Keep\n- A real person writes and waits for an answer\n\n## Archive\n- Newsletters, receipts, sign-in codes")} />
+          <Textarea value={text} onChange={(e) => setText(e.target.value)} rows={16} aria-label={tr("Sorting rules")} placeholder={tr("## Keep\n- A real person writes and waits for an answer\n\n## Archive\n- Newsletters, receipts, sign-in codes")} />
           <div className="row">
             <Button variant="primary" size="sm" onClick={save}>
               {tr("Save")}
@@ -1181,10 +1228,9 @@ function SortRules({ rules, flash }: { rules: string; flash: Flash }) {
           </div>
         </div>
       ) : rules.trim() ? (
-        <details className="ib-style-text">
-          <summary>{tr("Show the rules")}</summary>
+        <Disclosure className="ib-style-text" label={tr("Show the rules")}>
           <Md className="ib-profile" text={rules} />
-        </details>
+        </Disclosure>
       ) : null}
     </section>
   );
@@ -1230,7 +1276,7 @@ function Channels({ sources, auto, rules, flash }: { sources: InboxSource[]; aut
       <div className="row ib-sync-row">
         <span className="muted">{tr("Taskdesk reads your mail and Slack every 2 minutes, with each connector's own sign-in.")}</span>
         <span className="ib-sp" />
-        <Button size="sm" disabled={syncing} onClick={syncNow} title={tr("Read every channel now")}>
+        <Button busy={syncing} size="sm" disabled={syncing} onClick={syncNow} title={tr("Read every channel now")}>
           <I.refresh /> {syncing ? tr("Reading…") : tr("Sync now")}
         </Button>
       </div>
@@ -1259,9 +1305,9 @@ function Channels({ sources, auto, rules, flash }: { sources: InboxSource[]; aut
               }
               options={LEVELS.map((l, i) => ({ value: String(i), label: `${i} · ${tr(l)}` }))}
             />
-            <button
-              type="button"
-              className={`btn sm ${removing === s.id ? "danger" : "ghost"}`}
+            <Button
+              size="sm"
+              variant={removing === s.id ? "danger" : "ghost"}
               onClick={() => {
                 if (removing !== s.id) return setRemoving(s.id);
                 setRemoving(null);
@@ -1273,12 +1319,12 @@ function Channels({ sources, auto, rules, flash }: { sources: InboxSource[]; aut
               onBlur={() => setRemoving(null)}
             >
               {removing === s.id ? tr("Click again to remove") : tr("Remove")}
-            </button>
+            </Button>
           </div>
           <div className="ib-style">
             <div className="ib-style-head">
               <span className={`ib-tag ${s.styleState === "ready" ? "auto" : s.styleState === "failed" ? "urg" : s.styleState === "studying" ? "draft" : "need"}`}>
-                {s.styleState === "ready" ? tr("Style ready") : s.styleState === "studying" ? tr("Studying your style…") : s.styleState === "failed" ? tr("Could not study") : tr("Style not studied")}
+                {s.styleState === "ready" ? tr("Style ready") : s.styleState === "studying" ? <span className="td-shimmer-text">{tr("Studying your style…")}</span> : s.styleState === "failed" ? tr("Could not study") : tr("Style not studied")}
               </span>
               {s.style && (
                 <span className="muted">
@@ -1307,7 +1353,7 @@ function Channels({ sources, auto, rules, flash }: { sources: InboxSource[]; aut
             </div>
             {editing === s.id ? (
               <div className="ib-style-edit">
-                <textarea value={text} onChange={(e) => setText(e.target.value)} rows={14} autoFocus />
+                <Textarea value={text} onChange={(e) => setText(e.target.value)} rows={14} autoFocus aria-label={tr("Writing style")} />
                 <div className="row">
                   <Button
                     variant="primary" size="sm"
@@ -1328,10 +1374,9 @@ function Channels({ sources, auto, rules, flash }: { sources: InboxSource[]; aut
                 </div>
               </div>
             ) : s.style ? (
-              <details className="ib-style-text">
-                <summary>{tr("Show the profile")}</summary>
+              <Disclosure className="ib-style-text" label={tr("Show the profile")}>
                 <Md className="ib-profile" text={s.style.text} />
-              </details>
+              </Disclosure>
             ) : (
               <p className="muted ib-style-what">{tr("The profile covers: {list}.", { list: STYLE_SECTIONS.map((x) => tr(x.split(" (")[0].toLowerCase().replace("the person uses", "you use"))).join(", ") })}</p>
             )}
@@ -1341,18 +1386,17 @@ function Channels({ sources, auto, rules, flash }: { sources: InboxSource[]; aut
       <section className="ib-src ib-add">
         <b>{tr("Add a channel")}</b>
         <Offers offers={offers} reload={reload} flash={flash} />
-        <details>
-          <summary className="muted">{tr("Another channel by hand")}</summary>
+        <Disclosure className="ib-add-hand" label={tr("Another channel by hand")}>
         <div className="row">
           <Select value={adding.channel} onChange={(v) => setAdding({ ...adding, channel: v })} ariaLabel={tr("Channel")} options={ADD_CHANNELS.map((c) => ({ value: c, label: channelName(c) }))} />
-          <input placeholder={tr("Account (address, workspace, number)")} value={adding.account} onChange={(e) => setAdding({ ...adding, account: e.target.value })} onKeyDown={(e) => e.key === "Enter" && add()} />
-          <input placeholder={tr("Connector (optional)")} value={adding.connector} onChange={(e) => setAdding({ ...adding, connector: e.target.value })} onKeyDown={(e) => e.key === "Enter" && add()} />
+          <Input placeholder={tr("Account (address, workspace, number)")} aria-label={tr("Account (address, workspace, number)")} value={adding.account} onChange={(e) => setAdding({ ...adding, account: e.target.value })} onKeyDown={(e) => e.key === "Enter" && add()} />
+          <Input placeholder={tr("Connector (optional)")} aria-label={tr("Connector (optional)")} value={adding.connector} onChange={(e) => setAdding({ ...adding, connector: e.target.value })} onKeyDown={(e) => e.key === "Enter" && add()} />
           <Button variant="primary" size="sm" onClick={add}>
             {tr("Add")}
           </Button>
         </div>
         <p className="muted">{tr("Taskdesk reads only Gmail and Slack by itself; a channel added here gets its threads from an agent or your own script through POST /api/inbox/threads.")}</p>
-        </details>
+        </Disclosure>
       </section>
     </div>
   );
@@ -1407,7 +1451,6 @@ export function InboxThreadPane(props: {
   const [labels, setLabels] = useState<Set<string> | null>(null);
   const [labelNames, setLabelNames] = useState<MailLabel[]>([]);
   const [labeling, setLabeling] = useState(false);
-  const labelBtn = useRef<HTMLSpanElement>(null);
   const [details, setDetails] = useState<string | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   const toBox = useRef<HTMLInputElement>(null);
@@ -1779,6 +1822,7 @@ export function InboxThreadPane(props: {
 
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
+      if (inOverlay(e)) return; // an open dropdown or menu has its own keys
       if (document.querySelector(".scrim, .snd-menu")) return;
       const take = () => {
         e.preventDefault();
@@ -1796,6 +1840,8 @@ export function InboxThreadPane(props: {
       }
       if (document.activeElement === box.current) {
         if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) return take(), sendIt();
+        // Esc with the people to mention open (SlackCompose) closes only that list.
+        if (e.key === "Escape" && document.querySelector(".sl-mentions")) return;
         if (e.key === "Escape") return take(), saveDraft(), box.current?.blur();
         return;
       }
@@ -1832,10 +1878,10 @@ export function InboxThreadPane(props: {
       <section className="ib-thread">
         <Empty
           page
-          title={error ? tr("This conversation is gone") : tr("Loading…")}
+          title={error ? tr("This conversation is gone") : <span className="td-shimmer-text">{tr("Loading…")}</span>}
           actions={
             <Button onClick={props.onBack}>
-              {tr("Back to the Inbox")} <kbd>Esc</kbd>
+              {tr("Back to the Inbox")} <Kbd>Esc</Kbd>
             </Button>
           }
         />
@@ -2001,9 +2047,11 @@ export function InboxThreadPane(props: {
           <I.back /> <span className="ib-btn-label">{tr("Inbox")}</span></Button>
         <span className="ib-sp" />
         {t.url && (
-          <a className="icon-btn" href={t.url} target="_blank" rel="noreferrer" data-tip={tr("Open the original")} aria-label={tr("Open the original")}>
-            <I.external />
-          </a>
+          <UiButton asChild variant="ghost" size="icon">
+            <a href={t.url} target="_blank" rel="noreferrer" data-tip={tr("Open the original")} aria-label={tr("Open the original")}>
+              <I.external />
+            </a>
+          </UiButton>
         )}
         {isMail && (
           <>
@@ -2023,12 +2071,11 @@ export function InboxThreadPane(props: {
             <IconButton label={starred ? tr("Remove the star") : tr("Star##mail")} tip={starred ? tr("Remove the star · S") : tr("Star · S")} on={starred} className="ib-star" onClick={star}>
               <I.star />
             </IconButton>
-            <span className="ib-labels-anchor" ref={labelBtn}>
-              <IconButton label={tr("Labels")} tip={tr("Labels · L")} on={labeling} onClick={() => (labeling ? setLabeling(false) : openLabels())}>
+            <LabelPicker threadId={t.id} on={labels} open={labeling} onOpenChange={(o) => (o ? openLabels() : setLabeling(false))} onChange={setLabel}>
+              <IconButton label={tr("Labels")} tip={tr("Labels · L")}>
                 <I.tag />
               </IconButton>
-              {labeling && <LabelPicker threadId={t.id} on={labels} at={labelBtn.current?.getBoundingClientRect() ?? null} onChange={setLabel} onClose={() => setLabeling(false)} />}
-            </span>
+            </LabelPicker>
           </>
         )}
         {isMail && (
@@ -2092,7 +2139,7 @@ export function InboxThreadPane(props: {
           </div>
         )}
         {slack && <SlackPlace view={slack} thread={t.ext.includes(":")} />}
-        {!full && <p className="muted ib-known">{tr("Loading the whole conversation…")}</p>}
+        {!full && <Shimmer className="ib-known">{tr("Loading the whole conversation…")}</Shimmer>}
         {isSlack && slackWait && !slack ? (
           <div className="sl-wait" role="status" aria-label={tr("Loading the conversation from Slack…")}>
             {[0, 1, 2].map((i) => (
@@ -2138,31 +2185,33 @@ export function InboxThreadPane(props: {
           </div>
           {isMail ? (
             <div className="ib-compose">
-              <div className="ib-compose-modes" role="tablist" aria-label={tr("Reply")}>
-                {(
-                  [
-                    ["reply", tr("Reply"), "R", <I.reply key="r" />],
-                    ["all", tr("Reply all"), "↵", <I.replyAll key="a" />],
-                    ["forward", tr("Forward##mail"), "F", <I.mailForward key="f" />],
-                  ] as const
-                ).map(([mode, label, key, icon]) => (
-                  <button /* design-lint: allow compose tabs with icon and label, like Superhuman */ key={mode} type="button" role="tab" aria-selected={compose.mode === mode} className={`ib-mode ${compose.mode === mode ? "on" : ""}`} onClick={() => startCompose(mode, compose.msg)} data-tip={`${label} · ${key}`}>
-                    {icon} {label}
-                  </button>
-                ))}
+              <div className="ib-compose-modes">
+                <Segmented
+                  className="ib-modes"
+                  label={tr("Reply")}
+                  value={compose.mode}
+                  onChange={(mode) => startCompose(mode, compose.msg)}
+                  options={(
+                    [
+                      ["reply", tr("Reply"), "R", <I.reply key="r" />],
+                      ["all", tr("Reply all"), "↵", <I.replyAll key="a" />],
+                      ["forward", tr("Forward##mail"), "F", <I.mailForward key="f" />],
+                    ] as const
+                  ).map(([mode, label, key, icon]) => ({ value: mode, tip: `${label} · ${key}`, label: <>{icon} {label}</> }))}
+                />
                 {compose.msg && answered && answered.id !== [...shown].reverse().find((m) => !m.fromMe)?.id && (
                   <span className="muted ib-compose-of">{tr("to the message of {who} · {when}", { who: nameOf(answered), when: timeFull(answered.at, now) })}</span>
                 )}
               </div>
-              <label className="ib-rcpt-row">
-                <span>{tr("To")}</span>
-                <input ref={toBox} value={cTo} onChange={(e) => editRcpt({ to: e.target.value })} placeholder={fwd ? tr("Name or address") : ""} spellCheck={false} />
-              </label>
+              <div className="ib-rcpt-row">
+                <Label htmlFor={`${t.id}-to`}>{tr("To")}</Label>
+                <Input bare id={`${t.id}-to`} ref={toBox} value={cTo} onChange={(e) => editRcpt({ to: e.target.value })} placeholder={fwd ? tr("Name or address") : ""} spellCheck={false} />
+              </div>
               {(cCc || compose.edited) && (
-                <label className="ib-rcpt-row">
-                  <span>{tr("Cc")}</span>
-                  <input className="ib-cc-in" value={cCc} onChange={(e) => editRcpt({ cc: e.target.value })} spellCheck={false} />
-                </label>
+                <div className="ib-rcpt-row">
+                  <Label htmlFor={`${t.id}-cc`}>{tr("Cc")}</Label>
+                  <Input bare id={`${t.id}-cc`} className="ib-cc-in" value={cCc} onChange={(e) => editRcpt({ cc: e.target.value })} spellCheck={false} />
+                </div>
               )}
             </div>
           ) : (
@@ -2170,12 +2219,7 @@ export function InboxThreadPane(props: {
           )}
           {t.researching && !t.draft && (
             <div className="ib-working">
-              <span className="ib-dots" aria-hidden>
-                <i />
-                <i />
-                <i />
-              </span>
-              {tr("The agent reads the conversation, checks the facts and writes a draft. Its reasoning shows on the right.")}
+              <span className="td-shimmer-text">{tr("The agent reads the conversation, checks the facts and writes a draft. Its reasoning shows on the right.")}</span>
             </div>
           )}
           {t.waits && !t.draft && (
@@ -2187,7 +2231,7 @@ export function InboxThreadPane(props: {
           )}
           {fwd ? (
             <>
-              <textarea ref={box} value={fwdText} disabled={posting} placeholder={tr("Add a note (optional)")} onChange={(e) => setFwdText(e.target.value)} rows={Math.min(12, Math.max(2, fwdText.split("\n").length + 1))} />
+              <Textarea bare ref={box} aria-label={tr("Add a note (optional)")} value={fwdText} disabled={posting} placeholder={tr("Add a note (optional)")} onChange={(e) => setFwdText(e.target.value)} rows={Math.min(12, Math.max(2, fwdText.split("\n").length + 1))} />
               {answered && (
                 <div className="ib-fwd-of muted">
                   <I.mailForward /> {tr("Forwarded message from {who} · {when}", { who: nameOf(answered), when: timeFull(answered.at, now) })}
@@ -2202,9 +2246,9 @@ export function InboxThreadPane(props: {
                       <span key={`${f.name}-${i}`} className={`ib-file ${out ? "out" : ""}`} title={f.mime}>
                         <I.clip /> {f.name}
                         {f.size ? <span className="muted"> · {fileSize(f.size)}</span> : null}
-                        <button /* design-lint: allow the small × inside an attachment chip */ type="button" className="ib-file-x" onClick={flip} aria-label={out ? tr("Attach {name} again", { name: f.name }) : tr("Leave out {name}", { name: f.name })} data-tip={out ? tr("Attach again") : tr("Leave out")}>
+                        <IconButton size="xs" className="ib-file-x" onClick={flip} label={out ? tr("Attach {name} again", { name: f.name }) : tr("Leave out {name}", { name: f.name })} tip={out ? tr("Attach again") : tr("Leave out")}>
                           {out ? <I.plus /> : <I.close />}
-                        </button>
+                        </IconButton>
                       </span>
                     );
                   })}
@@ -2212,8 +2256,10 @@ export function InboxThreadPane(props: {
               )}
             </>
           ) : (
-          <textarea
+          <Textarea
+            bare
             ref={box}
+            aria-label={tr("Reply")}
             value={draft}
             disabled={sending}
             placeholder={t.draft ? "" : t.researching ? tr("Or write it yourself…") : tr("Write a reply yourself, or let the agent draft it…")}
@@ -2237,7 +2283,7 @@ export function InboxThreadPane(props: {
             />
           )}
           <div className="ib-draft-acts">
-            <Button variant="primary" size="sm" disabled={fwd ? posting || !cTo.includes("@") : sending || !draft.trim()} onClick={() => sendIt()} tip={tr("Send · ⌘↵")} kbd="⌘↵">
+            <Button busy={fwd ? posting : sending} variant="primary" size="sm" disabled={fwd ? posting || !cTo.includes("@") : sending || !draft.trim()} onClick={() => sendIt()} tip={tr("Send · ⌘↵")} kbd="⌘↵">
               {fwd ? (posting ? tr("Sending…") : tr("Forward##mail")) : sending ? tr("Sending…") : t.draft?.state === "failed" ? tr("Send again") : tr("Send")}</Button>
             <IconButton size="sm" label={tr("Send later")} tip={tr("Send later · ⌘⇧↵")} disabled={fwd ? posting || !cTo.includes("@") : sending || !draft.trim()} onClick={() => setLaterOpen(true)}>
               <I.clock />

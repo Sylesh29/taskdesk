@@ -129,9 +129,20 @@ People write differently in mail and in Slack, so every channel (channel + accou
 - "Study again" asks again; the person can edit the profile (Channels and style). An edit by the person is marked `by: person`.
 - Every draft for that channel follows its profile: it is in the prompt of each conversation's agent on every turn.
 
+## Calendar
+
+0 in the Inbox list (or the calendar button in its header, or ⌘K) shows the person's agenda for a day on the right of the list. `web/InboxCalendar.tsx`, pure rules in `web/inboxcalendar.ts` (tests `web/inboxcalendar.test.ts`), styles in `web/css/inbox-calendar.css`.
+
+- Read only: no event is made or changed here.
+- Data: `GET /api/inbox/calendar?day=YYYY-MM-DD&tz=<zone>` (`server/inboxcalendar.ts`, tests `server/inboxcalendar.test.ts`), the person and their own agents may read it. For every Gmail channel with a connector (one per connector) Taskdesk reads that Google account's primary calendar in code, as the person, like the mail (`agendaInCode` in `server/inboxsync.ts`, `readAgenda` in `kit/lib/inboxsync.mjs`: the Calendar API with the connector's own sign-in; no agent, no model call). Only what the pane shows leaves the kit: no description and no attendees, only the description's web addresses for the meeting link and the person's own answer. Each account's day is kept 5 minutes (`fresh=1`, the refresh button, reads again). An account that cannot be read (signed out, a sign-in without calendar access) says so in the pane; the others still show.
+- The day's bounds are midnight to midnight in the person's time zone (the browser's), also on summer-time days. All-day events first, then by start; the same meeting in two of the person's accounts shows once. Each event: start and end, title, place, the account (a coloured dot, with more than one account), a Join button for a Google Meet, Zoom, Teams or Webex link (`joinLink`). Past events are dimmed, a declined one struck through, a tentative one has a dashed bar, and a red line marks now. A click opens the event in Google Calendar.
+- Keys while it shows: ← / → the previous and next day, T today, 0 hides it.
+- No Google account as a mail channel: the pane says how to add one, with a button to Channels and style.
+- Narrow: from a page width of 900 px the pane stands beside the list (kept on this device, `inbox:calendar`); narrower, it hides and 0 opens it over the list (Esc closes it).
+
 ## Keys
 
-J/K move, ↵ opens, `/` searches (see Search); in a thread ⌘↵ sends, R replies to the sender, ↵ or ⇧R replies to all, F forwards (mail), U marks it unread and goes back, A asks the conversation's agent (focuses its reply box), E done, H snooze (1–4), Esc back.
+J/K move, ↵ opens, `/` searches (see Search); in a thread ⌘↵ sends, R replies to the sender, ↵ or ⇧R replies to all, F forwards (mail), U marks it unread and goes back, A asks the conversation's agent (focuses its reply box), E done, H snooze (1–4), Esc back. In the list 0 shows or hides the calendar (see Calendar).
 
 ## New mail
 

@@ -88,3 +88,9 @@ test('a short line right after an open question does not go out; a real text doe
   await settle();
   assert.equal(sent.at(-1)!.parts[0], 'Pasta it is.');
 });
+
+test('cardAsk: callouts read as signs, fields as lines to fill in', () => {
+  const text = ch.cardAsk({ id: 'a', at: 1, kind: 'ask', question: 'Delete them?', context: '> [!WARNING]\n> This cannot be undone.', options: [], links: [], commands: [], fields: [{ label: 'VAT ID', placeholder: 'DE123456789' }, { label: 'Code', kind: 'code' }] } as never);
+  assert.match(text, /> ⚠️\n> This cannot be undone\./);
+  assert.match(text, /VAT ID: \(e\.g\. DE123456789\)\nCode: …/);
+});

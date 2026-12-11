@@ -644,6 +644,29 @@ ipcMain.handle('speech:apple-test', (e, wav) => {
   return dict.appleTest(Buffer.from(wav));
 });
 
+ipcMain.handle('speech:apple-live-start', async (e) => {
+  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  if (!dict?.appleLiveStart) return null;
+  const sender = e.sender;
+  return dict.appleLiveStart((id, text) => {
+    if (!sender.isDestroyed()) sender.send('speech:apple-live-text', { id, text });
+  });
+});
+
+ipcMain.on('speech:apple-live-chunk', (e, id, pcm) => {
+  if (!fromTaskdesk(e) || !dict?.appleLiveChunk || typeof id !== 'number') return;
+  if (!(pcm instanceof ArrayBuffer) && !ArrayBuffer.isView(pcm)) return;
+  const buf = ArrayBuffer.isView(pcm) ? Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength) : Buffer.from(pcm);
+  if (buf.length > 2 * 1024 * 1024) return;
+  dict.appleLiveChunk(id, buf);
+});
+
+ipcMain.handle('speech:apple-live-stop', async (e, id) => {
+  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  await dict?.appleLiveStop?.(typeof id === 'number' ? id : undefined);
+  return true;
+});
+
 ipcMain.handle('speech:mics', (e, order) => {
   if (!fromTaskdesk(e)) throw new Error('not allowed');
   dict?.setMics(order);

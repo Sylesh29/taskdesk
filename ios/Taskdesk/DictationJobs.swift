@@ -40,6 +40,14 @@ final class DictationJobs: ObservableObject {
 
     func working(_ box: String) -> Bool { jobs.contains { $0.box == box && !$0.taken } }
 
+    /// Combined live preview text of jobs still being transcribed for `box` (shown in grey until the final text replaces it).
+    func preview(_ box: String) -> String {
+        jobs.filter { $0.box == box && !$0.taken }
+            .map { $0.heard.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+    }
+
     /// Starts writing down a finished recording for a box. `keep`: where the text goes when no screen shows the box.
     func start(box: String, file: URL, heard: String, before: String = "", api: API?, keep: @escaping @MainActor (String) -> Void) {
         errors[box] = nil

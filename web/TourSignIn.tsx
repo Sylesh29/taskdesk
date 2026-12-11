@@ -4,8 +4,11 @@ import { wsUrl } from './api.ts';
 import { TerminalPane, type TermSpec } from './Terminal.tsx';
 import { pasteCodeDelayMs, tourSignIn, type BrowserProvider } from './tourSignIn.ts';
 import { useT } from './i18n.ts';
-import { Button, Spinner } from './ui.tsx';
+import { Button, Shimmer } from './ui.tsx';
 import { buttonClass } from './ui/classes.ts';
+import { Button as UiButton } from './components/ui/button.tsx';
+import { Input } from './components/ui/input.tsx';
+import { TourMore } from './TourChoice.tsx';
 
 export function TourSignIn({ provider, spec, tab, terminal, openAutomatically = true, cancel, onConnected, onRetry }: {
   provider: BrowserProvider;
@@ -123,7 +126,7 @@ export function TourSignIn({ provider, spec, tab, terminal, openAutomatically = 
 
   const codeForm = (
     <form className="tm-row" onSubmit={submit}>
-      <input aria-label={tr('Authorization code')} placeholder={tr('Code from the sign-in page')} autoComplete="off" spellCheck={false} type="password" value={code} onChange={(e) => setCode(e.target.value)} />
+      <Input aria-label={tr('Authorization code')} placeholder={tr('Code from the sign-in page')} autoComplete="off" spellCheck={false} type="password" value={code} onChange={(e) => setCode(e.target.value)} />
       <Button type="submit" disabled={!code.trim()}>{submitted ? tr('Send again') : tr('Confirm code')}</Button>
     </form>
   );
@@ -139,22 +142,22 @@ export function TourSignIn({ provider, spec, tab, terminal, openAutomatically = 
         </div>
       ) : confirming ? (
         <div className="tm-actions">
-          <Spinner size="sm" label={tr('Checking authorization code…')} />
-          <p className="tm-note">{tr('Checking authorization code…')}</p>
+          <Shimmer className="tm-note">{tr('Checking authorization code…')}</Shimmer>
         </div>
       ) : link ? (
         <>
           <div className="tm-actions">
-            <a className={buttonClass("primary")} href={link.url} target="_blank" rel="noreferrer" data-here="" onClick={() => setManual(true)}>{tr('Open sign-in page')}</a>
+            <UiButton asChild variant="default" className={buttonClass("primary")}>
+              <a href={link.url} target="_blank" rel="noreferrer" data-here="" onClick={() => setManual(true)}>{tr('Open sign-in page')}</a>
+            </UiButton>
             <CopySignInLink key={link.url} url={link.url} />
             {link.code && <CopySignInLink key={link.code} code={link.code} />}
           </div>
           <p className="tm-note">{provider === 'antigravity' && showPasteCode ? tr('Sign in with Google, then paste the code here.') : link.code ? tr('Enter this one-time code on the sign-in page.') : tr('Finish signing in in your browser. Taskdesk checks the connection automatically.')}</p>
           {showPasteCode && (provider === 'antigravity' ? codeForm : (
-            <details className="tm-alternatives">
-              <summary>{tr('Use a sign-in code instead')}</summary>
+            <TourMore summary={tr('Use a sign-in code instead')}>
               {codeForm}
-            </details>
+            </TourMore>
           ))}
         </>
       ) : (

@@ -1375,7 +1375,7 @@ export function register(router: Router) {
           if (!was) makeBotDir(task, bot.dir);
           // An offer that no longer fits (its person left the team) ends; a new one goes out after the save worked.
           const offered = getTask(task.id)?.ownerOffer;
-          if (offered && !offered.taken && !bot.team?.includes(offered.to)) updateTask(task.id, { ownerOffer: null });
+          if (offered && (!offered.taken || offered.bot) && !bot.team?.includes(offered.to)) updateTask(task.id, { ownerOffer: null });
           if (wantOwner) {
             const offer = handoverOffer(ctx, getTask(task.id)!, wantOwner);
             if ('error' in offer) return json(res, offer.status, { error: `Saved, but not handed over: ${offer.error}` });

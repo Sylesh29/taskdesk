@@ -30,6 +30,10 @@ const ONLY_ON = {
   appleSpeech: ['darwin'],
   setAppleSpeech: ['darwin'],
   appleSpeechTest: ['darwin'],
+  appleSpeechLiveStart: ['darwin'],
+  appleSpeechLiveChunk: ['darwin'],
+  appleSpeechLiveStop: ['darwin'],
+  onAppleSpeechLive: ['darwin'],
 };
 
 const calls = {
@@ -42,6 +46,15 @@ const calls = {
   setAppleSpeech: (on) => ipcRenderer.invoke('speech:apple-set', on === true),
   // Settings › Voice › Test: a recording (WAV bytes) through Apple Speech and the clean-up, as dictation does it.
   appleSpeechTest: (wav) => ipcRenderer.invoke('speech:apple-test', wav instanceof ArrayBuffer ? wav : new ArrayBuffer(0)),
+  // Live on-device Apple Speech preview while recording in a composer box.
+  appleSpeechLiveStart: () => ipcRenderer.invoke('speech:apple-live-start'),
+  appleSpeechLiveChunk: (id, pcm) => ipcRenderer.send('speech:apple-live-chunk', id, pcm),
+  appleSpeechLiveStop: (id) => ipcRenderer.invoke('speech:apple-live-stop', id),
+  onAppleSpeechLive: (cb) => {
+    const on = (_e, d) => cb(d);
+    ipcRenderer.on('speech:apple-live-text', on);
+    return () => ipcRenderer.removeListener('speech:apple-live-text', on);
+  },
   // Settings › Voice › Microphone: the order this computer's dictation uses (labels).
   setMics: (order) => ipcRenderer.invoke('speech:mics', Array.isArray(order) ? order.map(String) : []),
   // The first-start permissions screen: Taskdesk's own macOS permissions, and ask for one (prompt or System Settings pane).

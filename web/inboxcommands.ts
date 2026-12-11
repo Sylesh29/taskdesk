@@ -44,7 +44,12 @@ export type InboxAct =
   | "snippet:insert"
   | "snippet:save"
   | "snippet:new"
-  | "snippet:manage";
+  | "snippet:manage"
+  // The calendar pane (InboxCalendar.tsx, 0): show or hide it, and its day (← →, T).
+  | "calendar"
+  | "calendar:prev"
+  | "calendar:next"
+  | "calendar:today";
 
 /** What the Inbox has selected now: the conversation (list cursor or open thread) and what it knows of it. */
 export type InboxSel = {
@@ -58,6 +63,8 @@ export type InboxSel = {
   splits?: { id: string; name: string }[];
   /** The search typed in the list (a split can be made of it). */
   query?: string;
+  /** The calendar pane shows (the list only). */
+  calendar?: boolean;
 };
 
 /** The channel the Inbox list is filtered to (its kept `inbox:source`), New mail's default sender. */
@@ -117,6 +124,8 @@ export function inboxCommands(s: InboxSel | null): InboxCommand[] {
   }
   if (s.sources.some((x) => x.channel === "email" && !!x.connector)) out.push({ act: "compose", label: t("New mail"), keys: "C" });
   if (!s.open) out.push({ act: "search", label: t("Search the Inbox"), keys: "/" });
+  if (!s.open) out.push({ act: "calendar", label: s.calendar ? t("Hide the calendar") : t("Show the calendar"), keys: "0" });
+  if (!s.open && s.calendar) out.push({ act: "calendar:prev", label: t("Calendar: previous day"), keys: "←" }, { act: "calendar:next", label: t("Calendar: next day"), keys: "→" }, { act: "calendar:today", label: t("Calendar: today"), keys: "T" });
   if (!s.open && s.query) out.push({ act: "splits:search", label: t("Make a split from this search"), hint: s.query.slice(0, 60) });
   if (!s.open && s.splits) {
     if (s.splits.length > 1) out.push({ act: "splits:next", label: t("Next split"), keys: "Tab" }, { act: "splits:prev", label: t("Previous split"), keys: "⇧Tab" });

@@ -5,7 +5,7 @@
 // run reads only what is new. A new message from someone else starts that conversation's session (research in
 // routes/inbox.ts), as before; automatic mail (notifications, newsletters that reach the inbox) comes as FYI and
 // starts nothing. TASKDESK_INBOX_SYNC=off turns it off; TASKDESK_INBOX_SYNC_MS sets the interval (default 2 minutes).
-import { composeMail, fetchThread, gmailAction, mirrorAction, readable, readMail, runSync, searchMail, sendReply, type ComposeInput, type ComposeResult, type FetchedThread, type GmailLabel, type SearchHit, type MailMessage, type MailInput, type MirrorAction, type MirrorInput, type Readable, type SendInput, type SendResult, type SyncResult, type SyncSource } from '../kit/lib/inboxsync.mjs';
+import { composeMail, fetchThread, gmailAction, mirrorAction, readable, readAgenda, readMail, runSync, searchMail, sendReply, type AgendaInput, type AgendaEvent, type ComposeInput, type ComposeResult, type FetchedThread, type GmailLabel, type SearchHit, type MailMessage, type MailInput, type MirrorAction, type MirrorInput, type Readable, type SendInput, type SendResult, type SyncResult, type SyncSource } from '../kit/lib/inboxsync.mjs';
 import { slackReplyTarget, type InboxThread } from '../web/inbox-rules.ts';
 import { answeredToDone, applyMirror, autoOf, markMirrored, readInbox, retireAgent, rulesOf, setSourceSync, upsertThread } from './inbox.ts';
 import { getTask } from './store.ts';
@@ -56,6 +56,7 @@ async function kit(person: string | null, input: Record<string, unknown>): Promi
   if (input.slack) return slackView(input.slack as SlackViewInput);
   if (input.search) return searchMail(input.search as Parameters<typeof searchMail>[0]);
   if (input.fetch) return fetchThread(input.fetch as MailInput);
+  if (input.agenda) return readAgenda(input.agenda as AgendaInput);
   return input.list ? readable() : runSync(input as { sources: SyncSource[] });
 }
 
@@ -102,6 +103,17 @@ export async function readMailInCode(person: string | null, t: Pick<InboxThread,
     while (mailCache.size > 40) mailCache.delete(mailCache.keys().next().value as string);
   }
   return v;
+}
+
+/** One Google account's calendar events between two instants (the Inbox's calendar pane, server/inboxcalendar.ts),
+ *  read as the person in code like the mail. */
+export async function agendaInCode(person: string | null, s: InboxSource, from: number, to: number): Promise<{ ok: boolean; events?: AgendaEvent[]; error?: string; unsupported?: boolean }> {
+  if (s.channel !== 'email' || !s.connector) return { ok: false, unsupported: true };
+  try {
+    return (await kit(person, { agenda: { connector: s.connector, account: s.account, from: new Date(from).toISOString(), to: new Date(to).toISOString() } })) as { ok: boolean; events?: AgendaEvent[]; error?: string };
+  } catch (e) {
+    return { ok: false, error: (e as Error).message };
+  }
 }
 
 /** A Slack conversation as it looks in Slack (names, avatars, files, reactions, custom emoji), read when the person

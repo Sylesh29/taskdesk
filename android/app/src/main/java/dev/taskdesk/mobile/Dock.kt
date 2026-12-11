@@ -108,6 +108,8 @@ object Cards {
     fun sideQuestion(card: ChatEvent, text: String): Boolean {
         if (card.proposal != null || wantsText(card) || !asksSomething(text)) return false
         val t = text.trim()
+        // The answers of a card with several questions repeat the questions (and their "?"): an answer.
+        if (MultiAsk.isPagedAnswer(card, t)) return false
         // A pick (also "option + note" with a "?" in the note) is an answer.
         val replies = card.options.orEmpty().filter { !it.isRemind }.map { it.replyText.trim() }.filter { it.isNotEmpty() }
         if (replies.any { t == it || t.startsWith("$it\n") }) return false

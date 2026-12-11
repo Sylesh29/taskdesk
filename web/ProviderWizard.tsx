@@ -4,7 +4,7 @@
 // field, a one-time code, the app terminal, or a key field that goes to the key store). The status line follows the
 // provider's live status. Opened from Settings › Models (A), the model picker's + and ⌘K "Add a provider…".
 // Installing an agent is never done from here: an admin gets the exact pinned install command to run.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { api, logoKey, type CatalogEntry, type LoginMethod, type ProviderCatalog, type ProviderKind, type ProviderStatus } from './api.ts';
 import { KIND_INFO } from './dialogs.tsx';
 import { Logo } from './Logo.tsx';
@@ -15,11 +15,14 @@ import { reserveLoginTab } from './tourSignIn.ts';
 import { AddAccount } from './Team.tsx';
 import { CopyBtn } from './Chat.tsx';
 import { keyAway } from './surface.tsx';
-import { isTyping } from './typing.ts';
+import { isTyping, inOverlay } from './typing.ts';
 import { serverText, useT } from './i18n.ts';
 import { refreshModels } from './Models.tsx';
-import { Badge, Button, Card, Chip, Dialog, Kbd, Notice, Segmented, Spinner } from './ui.tsx';
+import { Badge, Button, Card, Chip, Dialog, Kbd, Notice, Segmented, Shimmer, SkeletonRows } from './ui.tsx';
 import { buttonClass } from './ui/classes.ts';
+import { Button as UiButton } from './components/ui/button.tsx';
+import { Input } from './components/ui/input.tsx';
+import { Label } from './components/ui/label.tsx';
 import {
   STEP_LABEL,
   addBody,
@@ -58,6 +61,7 @@ const fallback = (): ProviderCatalog => ({
 
 export function ProviderWizard({ initialKind, onClose, onAdded }: { initialKind?: ProviderKind; onClose: () => void; onAdded?: (p: ProviderStatus) => void }) {
   const tr = useT();
+  const uid = useId();
   const [catalog, setCatalog] = useState<ProviderCatalog | null>(null);
   const [providers, setProviders] = useState<ProviderStatus[]>([]);
   const [step, setStep] = useState<WizardStep>('provider');
@@ -142,7 +146,7 @@ export function ProviderWizard({ initialKind, onClose, onAdded }: { initialKind?
   // Keys: ↵ next, esc back, / search, M show more, 1–9 pick, ↑↓ move; the sign-in step has its own (SignInStep).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (keyAway() || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (keyAway() || inOverlay(e) || e.metaKey || e.ctrlKey || e.altKey) return;
       const inField = isTyping(e);
       if (e.key === 'Escape') {
         // In the sign-in step a field or the terminal keeps its own Esc.
@@ -181,10 +185,10 @@ export function ProviderWizard({ initialKind, onClose, onAdded }: { initialKind?
       </div>
 
       {!catalog ? (
-        <div className="wiz-loading"><Spinner /> {tr('Loading…')}</div>
+        <SkeletonRows rows={5} meta={false} label={tr('Loading…')} />
       ) : step === 'provider' ? (
         <>
-          <input
+          <Input
             ref={searchRef}
             className="wiz-search"
             value={query}
@@ -223,10 +227,10 @@ export function ProviderWizard({ initialKind, onClose, onAdded }: { initialKind?
         <div className="wiz-body">
           <EntryHead entry={entry} />
           <div className="fields">
-            <label>
+            <Label htmlFor={`${uid}-name`}>
               {tr('Name')}
-              <input value={name} onChange={(e) => setName(e.target.value)} placeholder={tr(entry.label)} spellCheck={false} autoFocus maxLength={40} />
-            </label>
+              <Input id={`${uid}-name`} value={name} onChange={(e) => setName(e.target.value)} placeholder={tr(entry.label)} spellCheck={false} autoFocus maxLength={40} />
+            </Label>
           </div>
           <p className="acct-note">
             {entry.multi && existingOf(entry, providers).length
@@ -247,9 +251,10 @@ export function ProviderWizard({ initialKind, onClose, onAdded }: { initialKind?
               </div>
             ) : (
               <div key={f.id} className="fields">
-                <label>
+                <Label htmlFor={`${uid}-${f.id}`}>
                   {tr(f.label)}{f.optional ? ` ${tr('(optional)')}` : ''}
-                  <input
+                  <Input
+                    id={`${uid}-${f.id}`}
                     autoFocus={i === 0}
                     value={values[f.id] ?? ''}
                     onChange={(e) => setValues((x) => ({ ...x, [f.id]: f.type === 'keyName' ? e.target.value.toUpperCase() : e.target.value }))}
@@ -258,7 +263,7 @@ export function ProviderWizard({ initialKind, onClose, onAdded }: { initialKind?
                     aria-invalid={!!error && !!configProblems(entry.kind, values).length || undefined}
                   />
                   {f.hint && <span className="wiz-hint">{tr(f.hint)}</span>}
-                </label>
+                </Label>
               </div>
             ),
           )}
@@ -275,7 +280,7 @@ export function ProviderWizard({ initialKind, onClose, onAdded }: { initialKind?
           </Button>
           <span className="mrow-fill" />
           {step === 'provider' && <span className="composer-hint"><span className="hint-item"><Kbd>/</Kbd> {tr('search')}</span><span className="hint-item"><Kbd>1</Kbd>–<Kbd>9</Kbd> {tr('pick')}</span></span>}
-          <Button variant="primary" kbd="↵" disabled={busy || (step === 'provider' && !shown[active])} onClick={() => void forward()}>
+          <Button busy={busy} variant="primary" kbd="↵" disabled={busy || (step === 'provider' && !shown[active])} onClick={() => void forward()}>
             {busy ? tr('Adding…') : entry && step !== 'provider' && nextStep(entry, step) === 'signin' && entry.kind !== 'claude' ? tr('Add, then sign in') : tr('Next')}
           </Button>
         </div>
@@ -405,7 +410,7 @@ function SignInStep({ entry, catalog, prov, onProv, onBack, onClose }: { entry: 
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (keyAway() || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (keyAway() || inOverlay(e) || e.metaKey || e.ctrlKey || e.altKey) return;
       const inField = isTyping(e);
       if (e.key === 'Enter' && !e.shiftKey) {
         if (inField && m?.kind === 'key') void saveKey();
@@ -433,8 +438,8 @@ function SignInStep({ entry, catalog, prov, onProv, onBack, onClose }: { entry: 
         <div className="wiz-entry">
           <Logo kind={logoKey({ kind: entry.kind, agent: entry.agent })} size={20} />
           <span className="wiz-entry-name">{status?.name ?? tr(entry.label)}</span>
-          {status ? <Badge tone={ready ? 'ok' : 'warn'}>{ready ? tr('Ready') : tr('Not ready')}</Badge> : <Spinner />}
-          <span className="wiz-status" role="status">{status ? [status.email, serverText(status.status)].filter(Boolean).join(' · ') : tr('Checking…')}</span>
+          {status && <Badge tone={ready ? 'ok' : 'warn'}>{ready ? tr('Ready') : tr('Not ready')}</Badge>}
+          {status ? <span className="wiz-status" role="status">{[status.email, serverText(status.status)].filter(Boolean).join(' · ')}</span> : <Shimmer className="wiz-status">{tr('Checking…')}</Shimmer>}
         </div>
 
         {/* Claude adds an account each time (several accounts take turns at their limits), also when one is ready. */}
@@ -472,12 +477,12 @@ function SignInStep({ entry, catalog, prov, onProv, onBack, onClose }: { entry: 
             {m.hint && <p className="tm-note">{serverText(m.hint)}</p>}
             {m.kind === 'key' ? (
               <form className="tm-row" onSubmit={(e) => (e.preventDefault(), void saveKey())}>
-                <input type="password" autoComplete="off" spellCheck={false} autoFocus value={key} onChange={(e) => setKey(e.target.value)} placeholder={tr('Paste the key ({key})', { key: m.keyName ?? '' })} aria-label={tr('Your key for {name}', { name: status?.name ?? '' })} />
-                <Button variant="primary" kbd="↵" type="submit" disabled={!key.trim() || busy}>{busy ? tr('Checking…') : tr('Save key')}</Button>
+                <Input type="password" autoComplete="off" spellCheck={false} autoFocus value={key} onChange={(e) => setKey(e.target.value)} placeholder={tr('Paste the key ({key})', { key: m.keyName ?? '' })} aria-label={tr('Your key for {name}', { name: status?.name ?? '' })} />
+                <Button busy={busy} variant="primary" kbd="↵" type="submit" disabled={!key.trim() || busy}>{busy ? tr('Checking…') : tr('Save key')}</Button>
               </form>
             ) : orUrl ? (
               <div className="tm-actions">
-                <a className={buttonClass('primary')} href={orUrl} target="_blank" rel="noreferrer" data-here="">{tr('Open sign-in page')}</a>
+                <UiButton asChild variant="default" className={buttonClass('primary')}><a href={orUrl} target="_blank" rel="noreferrer" data-here="">{tr('Open sign-in page')}</a></UiButton>
                 <CopySignInLink key={orUrl} url={orUrl} />
               </div>
             ) : login ? (
@@ -489,8 +494,8 @@ function SignInStep({ entry, catalog, prov, onProv, onBack, onClose }: { entry: 
               <div className="tm-term"><TerminalPane key={term.id} spec={term} onClose={() => (setTerm(null), check())} /></div>
             ) : (
               <div className="tm-actions">
-                <Button variant="primary" kbd="↵" disabled={busy} onClick={() => void start()}>
-                  {busy ? <Spinner /> : null} {lp || m.kind === 'browser' ? tr('Sign in') : tr('Open the terminal')}
+                <Button variant="primary" kbd="↵" busy={busy} onClick={() => void start()}>
+                  {lp || m.kind === 'browser' ? tr('Sign in') : tr('Open the terminal')}
                 </Button>
                 {m.command && !lp && <span className="tm-note">{tr('Runs: {cmd}', { cmd: m.command })}</span>}
               </div>
@@ -507,7 +512,7 @@ function SignInStep({ entry, catalog, prov, onProv, onBack, onClose }: { entry: 
       <div className="dialog-bar">
         <Button variant="ghost" kbd="esc" onClick={onBack}>{tr('Back')}</Button>
         {docs && (
-          <a className={buttonClass('ghost')} href={docs} target="_blank" rel="noreferrer" data-tip={tr('Open the docs · D')}>{tr('Open docs')} <Kbd>D</Kbd></a>
+          <UiButton asChild variant="ghost" className={buttonClass('ghost')}><a href={docs} target="_blank" rel="noreferrer" data-tip={tr('Open the docs · D')}>{tr('Open docs')} <Kbd>D</Kbd></a></UiButton>
         )}
         <Button variant="ghost" kbd="R" onClick={check} tip={tr('Check the status again · R')}>{tr('Check again')}</Button>
         <span className="mrow-fill" />

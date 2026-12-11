@@ -13,9 +13,8 @@
 <p align="center">
   <a href="https://github.com/taskdeskdev/taskdesk/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/taskdeskdev/taskdesk/actions/workflows/ci.yml/badge.svg"></a>
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-blue"></a>
-  <a href="https://github.com/taskdeskdev/taskdesk/releases"><img alt="Release" src="https://img.shields.io/github/v/tag/taskdeskdev/taskdesk?filter=v*&label=release"></a>
+  <a href="https://github.com/taskdeskdev/taskdesk/releases/latest"><img alt="Latest stable release" src="https://img.shields.io/github/v/release/taskdeskdev/taskdesk?label=stable&color=brightgreen"></a>
   <img alt="Runs on Linux, Windows, macOS, iOS and Android" src="https://img.shields.io/badge/runs%20on-Linux%20%7C%20Windows%20%7C%20macOS%20%7C%20iOS%20%7C%20Android-lightgrey">
-  <img alt="Status: beta" src="https://img.shields.io/badge/status-beta-yellow">
 </p>
 
 <p align="center">

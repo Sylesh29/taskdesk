@@ -12,14 +12,17 @@ import { SetGroup, SetRow } from "./Settings.tsx";
 import { CopyBtn } from "./Chat.tsx";
 import { ago } from "./md.tsx";
 import { firstTicks, partKeys } from "./importcomputer.ts";
-import { Notice, Badge } from "./ui.tsx";
+import { Notice, Badge, Select, Kbd, SkeletonRows } from "./ui.tsx";
+import { Checkbox } from "./components/ui/checkbox.tsx";
+import { Label } from "./components/ui/label.tsx";
 import { useT } from "./i18n.ts";
+import { inOverlay } from "./typing.ts";
 
 export type ImportOpen = "accounts" | "github" | "passwords" | "mac";
 export type ImportControls = { ticked: number; busy: boolean; results: ImportResult[] | null; run: () => void };
 
 const stateWord = { done: "Done", skipped: "Skipped", failed: "Failed" } as const;
-const stateBadge = { done: "ok", skipped: "", failed: "bad" } as const;
+const stateBadge = { done: "ok", skipped: "neutral", failed: "bad" } as const;
 
 export function ImportComputer({
   onOpen,
@@ -120,7 +123,7 @@ export function ImportComputer({
   // The keys, as one function: the tour calls it, else a window listener does.
   const onKey = useRef<(e: KeyboardEvent) => boolean>(() => false);
   onKey.current = (e: KeyboardEvent) => {
-    if (e.target instanceof Element && e.target.closest("input, textarea, select")) return false;
+    if ((e.target instanceof Element && e.target.closest("input, textarea, select")) || inOverlay(e)) return false;
     if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && !onControls) {
       run();
       return true;
@@ -158,7 +161,7 @@ export function ImportComputer({
   const computer = state?.computer ?? null;
   const fallback = `taskdesk export-to ${serverHost}`;
 
-  if (!state && !error) return <p className="muted">{tr("Checking…")}</p>;
+  if (!state && !error) return <SkeletonRows rows={3} label={tr("Checking…")} />;
 
   if (!computer || !computer.online) {
     return (
@@ -191,8 +194,8 @@ export function ImportComputer({
         title={tr("On {name}", { name: computer.name })}
         note={scan && !compact ? tr("Read {when}: names and counts only. Keys go only into this server's key store.", { when: ago(scan.at) }) : undefined}
         actions={
-          <Button size="sm" disabled={!!busy} tip={tr("Read your computer again · S")} onClick={() => doScan()}>
-            {busy === "scan" ? tr("Reading…") : scan ? tr("Scan again") : tr("Scan")} <kbd>S</kbd>
+          <Button busy={busy === "scan"} size="sm" disabled={!!busy} tip={tr("Read your computer again · S")} onClick={() => doScan()}>
+            {busy === "scan" ? tr("Reading…") : scan ? tr("Scan again") : tr("Scan")} <Kbd>S</Kbd>
           </Button>
         }
       >
@@ -203,17 +206,19 @@ export function ImportComputer({
             <Fragment key={p.id}>
             <SetRow label={tr(p.title)} sub={r ? tr(r.detail) : p.why ? `${tr(p.detail)} · ${tr(p.why)}` : tr(p.detail)} tip={compact ? (r ? tr(r.detail) : tr(p.detail)) : undefined}>
               {r ? (
-                <span className={`badge ${stateBadge[r.state]}`}>{tr(stateWord[r.state])}</span>
+                <Badge tone={stateBadge[r.state]}>{tr(stateWord[r.state])}</Badge>
               ) : results && p.importable ? (
                 <Badge>{tr("Not ticked")}</Badge>
               ) : p.importable ? (
-                <label className="import-tick" data-tip={tr("Import it · {key}", { key: keys[p.id] ?? "" })}>
-                  <kbd>{keys[p.id]}</kbd>
-                  <input type="checkbox" checked={ticks.has(p.id)} disabled={!!busy} onChange={() => toggle(p.id)} aria-label={tr("Import {name}", { name: tr(p.title) })} />
-                </label>
+                <span className="import-tick" data-tip={tr("Import it · {key}", { key: keys[p.id] ?? "" })}>
+                  <Label htmlFor={`import-${p.id}`} className="import-tick-key">
+                    <Kbd>{keys[p.id]}</Kbd>
+                  </Label>
+                  <Checkbox id={`import-${p.id}`} checked={ticks.has(p.id)} disabled={!!busy} onCheckedChange={() => toggle(p.id)} aria-label={tr("Import {name}", { name: tr(p.title) })} />
+                </span>
               ) : p.look && !results ? (
-                <Button size="sm" disabled={!!busy} tip={tr("Look in Downloads, Desktop and Documents · L")} onClick={() => doScan(true)}>
-                  {busy === "scan" && looking ? tr("Looking…") : p.look === "again" ? tr("Look again") : tr("Look for an export file")} <kbd>L</kbd>
+                <Button busy={busy === "scan" && looking} size="sm" disabled={!!busy} tip={tr("Look in Downloads, Desktop and Documents · L")} onClick={() => doScan(true)}>
+                  {busy === "scan" && looking ? tr("Looking…") : p.look === "again" ? tr("Look again") : tr("Look for an export file")} <Kbd>L</Kbd>
                 </Button>
               ) : p.here ? (
                 <Badge tone="ok">{tr("Ready here")}</Badge>
@@ -240,28 +245,16 @@ export function ImportComputer({
         })}
         {pwPart?.importable && ticks.has("passwords") && !results && (
           <SetRow label={tr("Which file, into which vault")}>
-            <select value={pw.path} onChange={(e) => setPw((v) => ({ ...v, path: e.target.value }))} aria-label={tr("Export file")}>
-              {pwPart.files?.map((f) => (
-                <option key={f.path} value={f.path}>
-                  {f.name}
-                </option>
-              ))}
-            </select>
-            <select value={pw.vault} onChange={(e) => setPw((v) => ({ ...v, vault: e.target.value }))} aria-label={tr("Vault")}>
-              {pwPart.vaults?.map((v) => (
-                <option key={v.slug} value={v.slug}>
-                  {v.name}
-                </option>
-              ))}
-            </select>
+            <Select value={pw.path} onChange={(path) => setPw((v) => ({ ...v, path }))} ariaLabel={tr("Export file")} options={(pwPart.files ?? []).map((f) => ({ value: f.path, label: f.name }))} />
+            <Select value={pw.vault} onChange={(vault) => setPw((v) => ({ ...v, vault }))} ariaLabel={tr("Vault")} options={(pwPart.vaults ?? []).map((v) => ({ value: v.slug, label: v.name }))} />
           </SetRow>
         )}
       </SetGroup>
       {scan && !results && !compact && (
         <div className="import-bar">
           <span className="muted">{ticked.length ? tr("{n} ticked", { n: ticked.length }) : tr("Tick what to import")}</span>
-          <Button variant="primary" disabled={!ticked.length || !!busy} tip={tr("Import the ticked parts · ⌘↵")} onClick={run}>
-            {busy === "run" ? tr("Importing…") : tr("Import")} <kbd>⌘↵</kbd>
+          <Button busy={busy === "run"} variant="primary" disabled={!ticked.length || !!busy} tip={tr("Import the ticked parts · ⌘↵")} onClick={run}>
+            {busy === "run" ? tr("Importing…") : tr("Import")} <Kbd>⌘↵</Kbd>
           </Button>
         </div>
       )}

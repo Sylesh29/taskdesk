@@ -266,6 +266,8 @@ export const NO_STEP = [
   "openClaude", "browserTicket", "macBrowserOpen", "checkLogin", "accountCheck", "addAccountStatus", "retryVoice", "cancelVoice",
   // The tour's answers: each step has its own Back in the tour.
   "onboardingStep",
+  // A dev server (web/devservers.ts): starting it again is its own undo; nothing of the person's data changes.
+  "devServerStart", "devServerRestart", "devServerStop",
   // The desktop app reports its own version (Settings › General › Versions); nothing the person changed.
   "deviceSeen",
   // The app reports the person's time zone on start (App.tsx): no click of the person's.

@@ -166,5 +166,16 @@
   "New in the preview": "Neu in der Vorschau",
   "Open preview": "Vorschau öffnen",
   "This file is on the server; ask the agent to open it in the preview.": "Diese Datei liegt auf dem Server. Bitte den Agenten, sie in der Vorschau zu öffnen.",
-  "Preview": "Vorschau"
+  "Preview": "Vorschau",
+  "Warning": "Warnung",
+  "Caution": "Vorsicht",
+  "Important": "Wichtig",
+  "Tip": "Tipp",
+  "Previous question": "Vorherige Frage",
+  "Next question": "Nächste Frage",
+  "{n} of {count}": "{n} von {count}",
+  "Write your own answer": "Eigene Antwort schreiben",
+  "Skip this question": "Diese Frage überspringen",
+  "Skip": "Überspringen",
+  "Submit": "Absenden"
 }

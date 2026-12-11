@@ -7,7 +7,9 @@ import { I } from "./icons.tsx";
 import { Md } from "./md.tsx";
 import { useT } from "./i18n.ts";
 import { baseName, closeTab, crumbs, humanSize, isMarkdown, joinPath, openTab, splitDiff, statusWord, tabKey, tabLabel, type FileDiff, type Pane, type PaneTab } from "./sidepane.ts";
-import { CloseX, IconButton, Menu, Segmented } from "./ui.tsx";
+import { Button, CloseX, IconButton, Segmented, Kbd, SkeletonRows } from "./ui.tsx";
+import { Textarea } from "./components/ui/textarea.tsx";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./components/ui/dropdown-menu.tsx";
 
 type Props = {
   taskId: string;
@@ -21,68 +23,53 @@ type Props = {
 
 export function SidePane({ taskId, folder, pane, setPane, onPreview, onBrowser, onTerminal }: Props) {
   const tr = useT();
-  const [menu, setMenu] = useState(false);
   const tab = pane.tabs[pane.active];
   const label = (t: PaneTab) => (t.kind === "file" ? tabLabel(t) : tr(tabLabel(t)));
   const open = (t: PaneTab) => setPane(openTab(pane, t));
-  const menuRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!menu) return;
-    const off = (e: MouseEvent) => !menuRef.current?.contains(e.target as Node) && setMenu(false);
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && (e.stopPropagation(), setMenu(false));
-    document.addEventListener("mousedown", off);
-    window.addEventListener("keydown", esc, true);
-    return () => {
-      document.removeEventListener("mousedown", off);
-      window.removeEventListener("keydown", esc, true);
-    };
-  }, [menu]);
-  const pick = (run: () => void) => () => {
-    setMenu(false);
-    run();
-  };
 
   return (
     <aside className="preview sp-pane">
       <div className="preview-head sp-tabs" role="tablist">
         {pane.tabs.map((t, i) => (
           <span key={tabKey(t)} className={`sp-tab${i === pane.active ? " on" : ""}`} role="tab" aria-selected={i === pane.active}>
-            <button type="button" className="sp-tab-name" onClick={() => setPane({ ...pane, active: i })} title={t.kind === "file" ? t.path : undefined}>
+            <Button variant="ghost" size="sm" className="sp-tab-name" onClick={() => setPane({ ...pane, active: i })} title={t.kind === "file" ? t.path : undefined}>
               {t.kind === "changes" ? <I.branch /> : t.kind === "files" ? <I.folder /> : <I.code />}
               <span>{label(t)}</span>
-            </button>
+            </Button>
             <CloseX label={tr("Close {name}", { name: label(t) })} className="sp-tab-x" onClick={() => setPane(closeTab(pane, i))} />
           </span>
         ))}
-        <div className="sp-add" ref={menuRef}>
-          <IconButton onClick={() => setMenu((m) => !m)} tip={tr("Open a view")} label={tr("Open a view")} aria-expanded={menu}>
-            <I.plus />
-          </IconButton>
-          {menu && (
-            <Menu className="sp-menu">
-              <button type="button" role="menuitem" onClick={pick(() => open({ kind: "changes" }))}>
-                <I.branch /> {tr("Changes")} <kbd>D</kbd>
-              </button>
-              <button type="button" role="menuitem" onClick={pick(() => open({ kind: "files" }))}>
-                <I.folder /> {tr("Files")} <kbd>F</kbd>
-              </button>
+        <div className="sp-add">
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <IconButton tip={tr("Open a view")} label={tr("Open a view")}>
+                <I.plus />
+              </IconButton>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="sp-menu" aria-label={tr("Open a view")}>
+              <DropdownMenuItem onSelect={() => open({ kind: "changes" })}>
+                <I.branch /> {tr("Changes")} <Kbd>D</Kbd>
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => open({ kind: "files" })}>
+                <I.folder /> {tr("Files")} <Kbd>F</Kbd>
+              </DropdownMenuItem>
               {onPreview && (
-                <button type="button" role="menuitem" onClick={pick(onPreview)}>
-                  <I.artifact /> {tr("Preview")} <kbd>V</kbd>
-                </button>
+                <DropdownMenuItem onSelect={onPreview}>
+                  <I.artifact /> {tr("Preview")} <Kbd>V</Kbd>
+                </DropdownMenuItem>
               )}
               {onBrowser && (
-                <button type="button" role="menuitem" onClick={pick(onBrowser)}>
-                  <I.globe /> Browser <kbd>⇧B</kbd>
-                </button>
+                <DropdownMenuItem onSelect={onBrowser}>
+                  <I.globe /> Browser <Kbd>⇧B</Kbd>
+                </DropdownMenuItem>
               )}
               {onTerminal && (
-                <button type="button" role="menuitem" onClick={pick(onTerminal)}>
-                  <I.terminal /> Terminal <kbd>T</kbd>
-                </button>
+                <DropdownMenuItem onSelect={onTerminal}>
+                  <I.terminal /> Terminal <Kbd>T</Kbd>
+                </DropdownMenuItem>
               )}
-            </Menu>
-          )}
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
         <span className="sp-fill" />
         <IconButton onClick={() => setPane(null)} tip={tr("Close the side pane")} label={tr("Close the side pane")}>
@@ -131,15 +118,15 @@ function Crumbs({ folder, path, onDir }: { folder: string; path: string; onDir: 
   const tr = useT();
   return (
     <nav className="sp-crumbs" aria-label={tr("Path")}>
-      <button type="button" onClick={() => onDir("")}>
+      <Button variant="ghost" size="sm" onClick={() => onDir("")}>
         {folder}
-      </button>
+      </Button>
       {crumbs(path).map((c) => (
         <span key={c.path}>
           <span className="sp-sep">/</span>
-          <button type="button" onClick={() => onDir(c.path)}>
+          <Button variant="ghost" size="sm" onClick={() => onDir(c.path)}>
             {c.name}
-          </button>
+          </Button>
         </span>
       ))}
     </nav>
@@ -157,7 +144,7 @@ function ChangesView({ taskId, onOpen }: { taskId: string; onOpen: (path: string
   }, [taskId]);
   const [folded, setFolded] = useState<Set<string>>(new Set());
   if (error) return <p className="sp-note">{error}</p>;
-  if (!data) return <p className="sp-note muted">{tr("Loading…")}</p>;
+  if (!data) return <SkeletonRows rows={4} className="sp-note" label={tr("Loading…")} />;
   if (!data.repo) return <p className="sp-note muted">{tr("This folder is not a git repository.")}</p>;
   if (!data.files.length) return <p className="sp-note muted">{tr("No changes. The working tree matches the last commit.")}</p>;
   const diffs = new Map<string, FileDiff>(splitDiff(data.diff).map((d) => [d.path, d]));
@@ -182,9 +169,11 @@ function ChangesView({ taskId, onOpen }: { taskId: string; onOpen: (path: string
         return (
           <section key={f.path} className="sp-diff">
             <header>
-              <button
-                type="button"
+              <IconButton
+                size="sm"
                 className="sp-fold"
+                label={tr("Show the changes of {path}", { path: f.path })}
+                tip={shut ? tr("Show the changes") : tr("Hide the changes")}
                 aria-expanded={!shut}
                 onClick={() => setFolded((s) => {
                   const n = new Set(s);
@@ -194,10 +183,10 @@ function ChangesView({ taskId, onOpen }: { taskId: string; onOpen: (path: string
                 })}
               >
                 <I.chevron />
-              </button>
-              <button type="button" className="sp-path" onClick={() => onOpen(f.path)} title={tr("Open the file")}>
-                {f.path}
-              </button>
+              </IconButton>
+              <Button variant="ghost" size="sm" className="sp-path" onClick={() => onOpen(f.path)} title={tr("Open the file")}>
+                <span>{f.path}</span>
+              </Button>
               <span className="sp-status">{tr(statusWord(f.status))}</span>
               {d && (
                 <>
@@ -246,7 +235,7 @@ function FilesView({ taskId, folder, onOpen }: { taskId: string; folder: string;
         </IconButton>
       </div>
       {error && <p className="sp-note">{error}</p>}
-      {!error && !list && <p className="sp-note muted">{tr("Loading…")}</p>}
+      {!error && !list && <SkeletonRows rows={6} meta={false} className="sp-note" label={tr("Loading…")} />}
       {list && !list.entries.length && <p className="sp-note muted">{tr("This folder is empty.")}</p>}
       {list && (
         <ul className="sp-list">
@@ -330,7 +319,7 @@ function FileView({ taskId, folder, path, onFolder }: { taskId: string; folder: 
       <div className="sp-bar">
         <Crumbs folder={folder} path={path} onDir={(p) => (p === path ? undefined : onFolder(p))} />
         <span className="sp-fill" />
-        {save !== "idle" && <span className={`sp-save ${save}`}>{save === "saving" ? tr("Saving…") : save === "saved" ? tr("Saved") : tr("Not saved")}</span>}
+        {save !== "idle" && <span className={`sp-save ${save}${save === "saving" ? " td-shimmer-text" : ""}`}>{save === "saving" ? tr("Saving…") : save === "saved" ? tr("Saved") : tr("Not saved")}</span>}
         {file?.text != null && (
           <Segmented
             className="sp-modes"
@@ -348,7 +337,6 @@ function FileView({ taskId, folder, path, onFolder }: { taskId: string; folder: 
           {copied ? <I.check /> : <I.copy />}
         </IconButton>
         <IconButton
-          
           onClick={() => {
             // After a refused save: drop the unsaved text and read the file again.
             if (save === "error") pending.current = null;
@@ -361,13 +349,13 @@ function FileView({ taskId, folder, path, onFolder }: { taskId: string; folder: 
       </div>
       {save === "error" && <p className="sp-note">{saveError || tr("The file could not be saved.")}</p>}
       {error && <p className="sp-note">{error}</p>}
-      {!error && !file && <p className="sp-note muted">{tr("Loading…")}</p>}
+      {!error && !file && <SkeletonRows rows={8} meta={false} className="sp-note" label={tr("Loading…")} />}
       {file?.binary && <p className="sp-note muted">{tr("{name} is a binary file ({size}).", { name: baseName(path), size: humanSize(file.size) })}</p>}
       {file?.tooBig && !file.binary && <p className="sp-note muted">{tr("{name} is too big to show here ({size}).", { name: baseName(path), size: humanSize(file.size) })}</p>}
       {text != null && mode === "view" && <Md className="sp-md" text={text} />}
       {text != null && mode === "source" && <pre className="sp-source">{text}</pre>}
       {text != null && mode === "edit" && (
-        <textarea className="sp-edit" value={text} onChange={(e) => edit(e.target.value)} onBlur={() => void flush()} spellCheck={md} aria-label={tr("Edit {name}", { name: baseName(path) })} />
+        <Textarea bare className="sp-edit" value={text} onChange={(e) => edit(e.target.value)} onBlur={() => void flush()} spellCheck={md} aria-label={tr("Edit {name}", { name: baseName(path) })} />
       )}
     </div>
   );

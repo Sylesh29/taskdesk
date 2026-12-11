@@ -4,10 +4,11 @@
 # The user taskdesk runs it through sudo (deploy/sudoers-taskdesk-as → /etc/sudoers.d/taskdesk-as, NOPASSWD, no
 # SETENV). scripts/add-person.sh adds people to /etc/taskdesk/people.allow (and people.sudo with --sudo).
 #
-#   taskdesk-as start <person> <mode> <unit> [--cwd DIR] [--env K=V]... [--secrets N] [--relay] [--tmp KEY] [--account ID] -- <argv...>
+#   taskdesk-as start <person> <mode> <unit> [--cwd DIR] [--env K=V]... [--secrets N] [--relay] [--tmp KEY] [--account ID] [--shared-from USER] -- <argv...>
 #   taskdesk-as attach <unit> <offset>
 #   taskdesk-as stop <unit> [--signal TERM|KILL]
 #   taskdesk-as status <unit>
+#   taskdesk-as logs <unit> [lines]
 #   taskdesk-as purge <box>
 #   taskdesk-as tmp-purge <person> <key>
 #   taskdesk-as tmp-sweep <person> [<key to keep>...]
@@ -17,6 +18,9 @@
 # mode    claude = ~/.local/bin/claude, agy = /usr/local/bin/agy (the pinned Antigravity CLI, scripts/install-agy.sh),
 #         codex = /usr/local/bin/codex (the Codex CLI of Taskdesk's lockfile, scripts/install-codex.sh),
 #         kit = /opt/taskdesk/kit/bin/taskdesk, git = /usr/bin/git, pty = /bin/bash -l,
+#         dev = /bin/bash -l for a dev server (server/devservers.ts): its unit (td-dev-*) runs on its own, like the
+#         relay's (no --wait/--pipe, stdin /dev/null, output to the journal, read back with `logs`), and keeps running
+#         when this process or the service ends; `stop <unit>` ends it.
 #         acp-<agent> = that ACP agent's pinned CLI under /usr/local/lib/taskdesk-agents/<agent>/ (scripts/install-acp-agent.sh,
 #         deploy/acp-agents.json; one fixed file per mode, listed below, with its fixed env; it must be root-owned)
 #         (argv is appended to it). pty mode runs on a real terminal (systemd-run --pty) when stdin and stdout are one.
@@ -72,9 +76,10 @@ ACCOUNTS=/var/lib/taskdesk-accounts
 
 die() { echo "taskdesk-as: $*" >&2; exit 2; }
 usage() {
-  die "usage: start <person> <mode> <unit> [--cwd DIR] [--env K=V]... [--secrets N] [--relay] [--account ID] -- <argv...> | attach <unit> <offset> | stop <unit> [--signal TERM|KILL] | status <unit>"
+  die "usage: start <person> <mode> <unit> [--cwd DIR] [--env K=V]... [--secrets N] [--relay] [--account ID] -- <argv...> | attach <unit> <offset> | stop <unit> [--signal TERM|KILL] | status <unit> | logs <unit> [lines]"
 }
 valid_unit() { [[ $1 =~ ^td-[a-z0-9-]{1,60}$ ]]; }
+valid_dev_unit() { [[ $1 =~ ^td-dev-[a-z0-9-]{1,53}$ ]]; }
 valid_box() { [[ $1 =~ ^[a-z0-9][a-z0-9-]{0,59}$ ]]; }
 valid_tmp() { [[ $1 =~ ^task-[a-z0-9-]{1,55}$ ]]; }
 valid_person() { [[ $1 =~ ^td-[a-z][a-z0-9-]{0,30}$ ]]; }
@@ -100,6 +105,18 @@ case "$cmd" in
     state=$(systemctl is-active "$1.service" 2>/dev/null || true)
     case "$state" in active|activating|deactivating|reloading|refreshing) echo active ;; *) echo inactive ;; esac
     exit 0
+    ;;
+
+  logs)
+    # The output of a dev server's unit (mode dev), from the journal; only td-dev-* transient units.
+    [ $# -ge 1 ] && [ $# -le 2 ] || usage
+    valid_dev_unit "$1" || die "invalid dev unit: $1"
+    lines=${2:-200}
+    [[ $lines =~ ^[0-9]{1,3}$ ]] && [ "$lines" -ge 1 ] && [ "$lines" -le 500 ] || die "lines must be 1-500"
+    # Never read logs of a static unit on disk; an already-collected transient unit has an empty FragmentPath.
+    frag=$(systemctl show -P FragmentPath "$1.service" 2>/dev/null || true)
+    case "$frag" in ""|/run/systemd/transient/*) ;; *) exit 0 ;; esac
+    exec journalctl -u "$1.service" -n "$lines" -o cat --no-pager
     ;;
 
   stop)
@@ -207,6 +224,7 @@ case "$mode" in
   kit)    exe=/opt/taskdesk/kit/bin/taskdesk ;;
   git)    exe=/usr/bin/git ;;
   pty)    exe=/bin/bash ;;
+  dev)    exe=/bin/bash ;;
   incognito) exe=$home/.local/bin/claude ;;
   incognito-put) exe=/bin/cat ;;
   # ACP agents (server/acpagents.ts AGENTS: the same files; acpagents.test.ts checks both lists match).
@@ -256,7 +274,7 @@ case "$mode" in incognito|incognito-put) incognito=1 ;; esac
 
 valid_unit "$unit" || die "invalid unit: $unit"
 
-cwd=$home secrets=0 term=xterm-256color box= relay=0 tmpkey= account=''
+cwd=$home secrets=0 term=xterm-256color box= relay=0 tmpkey= account='' shared_from=''
 [ "$incognito" = 1 ] && cwd=/home/user
 envs=()
 seen_dashdash=0
@@ -301,6 +319,12 @@ while [ $# -gt 0 ]; do
       account=$2; shift 2
       case "$mode" in codex|agy|pty) ;; *) die "--account is for the modes codex, agy and pty" ;; esac
       [[ ${#account} -le 40 && $account =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]] || die "invalid account: $account"
+      ;;
+    --shared-from)
+      [ $# -ge 2 ] || usage
+      shared_from=$2; shift 2
+      case "$mode" in codex|agy) ;; *) die "--shared-from is for the modes codex and agy" ;; esac
+      valid_person "$shared_from" && grep -qxF -- "$shared_from" "$ALLOW" || die "shared-from person not allowed: $shared_from"
       ;;
     --relay)
       shift
@@ -497,8 +521,30 @@ run+=("${envs[@]}")
 # Another sign-in of the person (--account): Codex through CODEX_HOME, Antigravity through a HOME of its own. No mount:
 # a mount target in the person's home could be swapped for a link between a check and systemd's mount, and systemd
 # makes a missing target as root, wherever the link points.
+# Shared sign-in from another allowed person (--shared-from): copy ONLY the provider's auth file into a private
+# folder of $person (written as $person via setpriv, never as root, so a symlink in $person's folder cannot target
+# root-owned files). The process still runs strictly as $person with $person's own home, git, ssh and workspace.
 agy_home=
-if [ -n "$account" ] && { [ "$mode" = agy ] || { [ "$mode" = pty ] && [[ $account == antigravity-* ]]; }; }; then
+if [ -n "$shared_from" ] && [ "$mode" = agy ]; then
+  src_pw=$(getent passwd "$shared_from") || die "no such user: $shared_from"
+  IFS=: read -r _ _ src_uid _ _ src_home _ <<<"$src_pw"
+  [ "$src_uid" -ge 1000 ] && [ "$src_uid" -lt 60000 ] || die "refusing uid $src_uid for $shared_from"
+  src_base=$src_home
+  [ -n "$account" ] && src_base=$ACCOUNTS/$shared_from/$account
+  src_token=$src_base/.gemini/antigravity-cli/antigravity-oauth-token
+  [ ! -L "$src_base" ] && [ ! -L "$src_base/.gemini" ] && [ ! -L "$src_base/.gemini/antigravity-cli" ] \
+    && [ -f "$src_token" ] && [ ! -L "$src_token" ] && [ "$(stat -c %u -- "$src_token")" = "$src_uid" ] \
+    || die "shared Antigravity token missing or invalid for $shared_from"
+  install -d -m 0711 -o root -g root "$ACCOUNTS" "$ACCOUNTS/$person"
+  agy_home=$ACCOUNTS/$person/shared-${shared_from}${account:+-$account}
+  [ -e "$agy_home" ] || [ -L "$agy_home" ] || install -d -m 0700 -o "$person" -g "$(id -g "$person")" "$agy_home"
+  [ -d "$agy_home" ] && [ ! -L "$agy_home" ] && [ "$(stat -c %u -- "$agy_home")" = "$uid" ] || die "$agy_home must be the person's own folder"
+  setpriv --reuid="$uid" --regid="$gid" --clear-groups --no-new-privs -- \
+    /bin/sh -c 'umask 077; mkdir -p -- "$1/.gemini/antigravity-cli" && cat > "$1/.gemini/antigravity-cli/antigravity-oauth-token.tmp" && mv -f -- "$1/.gemini/antigravity-cli/antigravity-oauth-token.tmp" "$1/.gemini/antigravity-cli/antigravity-oauth-token"' \
+    _ "$agy_home" <"$src_token"
+  [ "$sandbox" = 1 ] && run+=(-p "ReadWritePaths=$agy_home")
+  run+=(-E "TASKDESK_AGY_HOME=$agy_home" -E "TASKDESK_REAL_HOME=$home" -E "HOME=$agy_home")
+elif [ -n "$account" ] && { [ "$mode" = agy ] || { [ "$mode" = pty ] && [[ $account == antigravity-* ]]; }; }; then
   # Root-owned up to the account's home, so the person cannot swap it; root never writes inside it.
   install -d -m 0711 -o root -g root "$ACCOUNTS" "$ACCOUNTS/$person"
   agy_home=$ACCOUNTS/$person/$account
@@ -509,12 +555,26 @@ if [ -n "$account" ] && { [ "$mode" = agy ] || { [ "$mode" = pty ] && [[ $accoun
   # agy: its HOME is the account's (Antigravity keeps its sign-in in $HOME/.gemini and has no setting for it).
   [ "$mode" = agy ] && run+=(-E "HOME=$agy_home")
 fi
-if [ -n "$account" ] && { [ "$mode" = codex ] || { [ "$mode" = pty ] && [[ $account != antigravity-* ]]; }; }; then
+if [ -n "$shared_from" ] && [ "$mode" = codex ]; then
+  src_pw=$(getent passwd "$shared_from") || die "no such user: $shared_from"
+  IFS=: read -r _ _ src_uid _ _ src_home _ <<<"$src_pw"
+  [ "$src_uid" -ge 1000 ] && [ "$src_uid" -lt 60000 ] || die "refusing uid $src_uid for $shared_from"
+  src_dir=$src_home/.codex
+  [ -n "$account" ] && src_dir=$src_home/.codex-accounts/$account
+  src_auth=$src_dir/auth.json
+  [ ! -L "$src_dir" ] && [ -f "$src_auth" ] && [ ! -L "$src_auth" ] && [ "$(stat -c %u -- "$src_auth")" = "$src_uid" ] \
+    || die "shared Codex auth missing or invalid for $shared_from"
+  codex_shared_home=$home/.codex-accounts/shared-${shared_from}${account:+-$account}
+  setpriv --reuid="$uid" --regid="$gid" --clear-groups --no-new-privs -- \
+    /bin/sh -c 'umask 077; mkdir -p -- "$1" && cat > "$1/auth.json.tmp" && mv -f -- "$1/auth.json.tmp" "$1/auth.json"' \
+    _ "$codex_shared_home" <"$src_auth"
+  run+=(-E "CODEX_HOME=$codex_shared_home")
+elif [ -n "$account" ] && { [ "$mode" = codex ] || { [ "$mode" = pty ] && [[ $account != antigravity-* ]]; }; }; then
   run+=(-E "CODEX_HOME=$home/.codex-accounts/$account")
 fi
 
 child=("$exe")
-[ "$mode" = pty ] && child+=(-l)
+{ [ "$mode" = pty ] || [ "$mode" = dev ]; } && child+=(-l)
 child+=("$@")
 # Codex wants its folder to exist: the person's own process makes it.
 # shellcheck disable=SC2016  # expanded inside the unit, not here
@@ -550,6 +610,21 @@ if [ "$relay" = 1 ]; then
   "${run[@]}" -- "${RELAY_CMD[@]}" serve "$RELAY_DIR/$unit/sock" -- "${child[@]}" </dev/null
   exec setpriv --reuid="$uid" --regid="$(id -g "$person")" --clear-groups --no-new-privs -- \
     "${RELAY_CMD[@]}" attach "$RELAY_DIR/$unit/sock" 0
+fi
+
+if [ "$mode" = dev ]; then
+  # A dev server: its unit runs on its own (no --wait/--pipe), so it outlives this process and the service; stdin is
+  # /dev/null and its output goes to the journal (`logs`). Same sandbox as every other mode.
+  valid_dev_unit "$unit" || die "mode dev wants a td-dev-* unit: $unit"
+  [ "$secrets" = 0 ] && [ "$relay" = 0 ] || die "mode dev takes no secrets and no relay"
+  unset 'run[3]' 'run[4]'   # systemd-run --quiet --collect, without --wait --pipe
+  run=("${run[@]}" -p Restart=no -p TasksMax=512)
+  for _ in $(seq 1 50); do
+    state=$(systemctl show -P ActiveState "$unit.service" 2>/dev/null || true)
+    [ "$state" = deactivating ] || break
+    sleep 0.1
+  done
+  exec "${run[@]}" -- "${child[@]}" </dev/null
 fi
 
 # exec: the wrapper is replaced by systemd-run (stdin untouched, no pipeline), so the child runs exactly once and its

@@ -762,6 +762,15 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
   // The helper starts once the voice input switch is known (an unreachable service: on, as before).
   void readVoice().finally(syncHelper);
   setInterval(() => void readVoice(), 15_000).unref?.();
+  let liveApple = null;
+  let liveSeq = 0;
+  const stopLiveApple = async (id) => {
+    if (!liveApple || (id != null && liveApple.id !== id)) return;
+    const s = liveApple.session;
+    liveApple = null;
+    await s.stop().catch(() => {});
+  };
+
   return {
     status: () => ({ helper: helperState }),
     /** The Input Monitoring prompt, only on the person's request (the helper never asks by itself). */
@@ -773,8 +782,32 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
     /** Settings › Voice: Apple Speech on this Mac ({available, why, locales, on}) and turning it on or off. */
     appleSpeech: async () => ({ ...(await apple.status()), on: onMac() }),
     setAppleSpeech: (on) => saveConfig({ speech: on ? 'apple' : 'service' }),
+    /** Live on-device Apple Speech preview while recording in a composer box. */
+    appleLiveStart: async (onText) => {
+      if (!apple.startLive) return null;
+      await stopLiveApple();
+      await readVoice(1500);
+      const id = ++liveSeq;
+      const system = typeof app?.getPreferredSystemLanguages === 'function' ? app.getPreferredSystemLanguages() : [];
+      const session = await apple.startLive([...languages, ...system, 'en'], languages, (text) => {
+        if (liveApple?.id === id) onText(id, text);
+      });
+      if (!session) return null;
+      // Another start or stop may have happened while `startLive` prepared the locale.
+      if (id !== liveSeq) {
+        await session.stop().catch(() => {});
+        return null;
+      }
+      liveApple = { id, session };
+      return { id };
+    },
+    appleLiveChunk: (id, pcm) => {
+      if (liveApple && liveApple.id === id) liveApple.session.push(pcm);
+    },
+    appleLiveStop: (id) => stopLiveApple(id),
     /** Settings › Voice › Test: a WAV through Apple Speech and the clean-up, the way a dictation goes. */
     appleTest: async (audio) => {
+      await stopLiveApple();
       await readVoice(1500);
       const system = typeof app?.getPreferredSystemLanguages === 'function' ? app.getPreferredSystemLanguages() : [];
       let t = Date.now();

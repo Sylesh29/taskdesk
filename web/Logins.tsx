@@ -13,8 +13,10 @@ import { CloseButton, Surface, keyAway } from './surface.tsx';
 import { RowMenu, rowMenuOpen, type Item } from './RowMenu.tsx';
 import { ConnectorCatalog, type KeyAsk, type RowNote } from './ConnectorCatalog.tsx';
 import { CATALOG, byAgent, connectedAs, newName as addedName, type CatalogEntry } from './connectorCatalog.ts';
-import { isTyping } from './typing.ts';
-import { Notice, Dot, Badge } from "./ui.tsx";
+import { isTyping, inOverlay } from './typing.ts';
+import { Notice, Dot, Badge, Button, IconButton, Kbd } from "./ui.tsx";
+import { Input } from "./components/ui/input.tsx";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./components/ui/collapsible.tsx";
 import { t, uiLocale, useT } from './i18n.ts';
 
 const STATE_TEXT: Record<LoginConnector['state'], string> = { ok: 'OK', error: 'Sign-in broken', expired: 'Sign-in expired', 'needs-login': 'Not signed in' };
@@ -407,7 +409,7 @@ export function Logins({
 
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
-      if (keyAway()) return;
+      if (keyAway() || inOverlay(e)) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === 'Escape') {
         if (rowMenuOpen()) return;
@@ -452,7 +454,7 @@ export function Logins({
   });
   const keyForm = (s: LoginSecret) => (
     <div className="mrow-form team-keyform">
-      <input
+      <Input
         ref={valueRef}
         className="plain"
         type="password"
@@ -464,12 +466,12 @@ export function Logins({
         autoComplete="off"
         aria-label={tr('New value for {name}', { name: label(s) })}
       />
-      <button type="button" className="btn sm ghost" onClick={() => setReplacing(null)}>
+      <Button variant="ghost" size="sm" onClick={() => setReplacing(null)}>
         {tr('Cancel')}
-      </button>
-      <button type="button" className="btn sm primary" disabled={!value || !!busy} onClick={() => replace(s)}>
-        {busy === `replace:${keyOf(s)}` ? tr('Saving…') : tr('Save')} <kbd>↵</kbd>
-      </button>
+      </Button>
+      <Button variant="primary" size="sm" busy={busy === `replace:${keyOf(s)}`} disabled={!value || !!busy} onClick={() => replace(s)}>
+        {busy === `replace:${keyOf(s)}` ? tr('Saving…') : tr('Save')} <Kbd>↵</Kbd>
+      </Button>
     </div>
   );
 
@@ -491,13 +493,13 @@ export function Logins({
       { label: tr('Remove'), danger: true, confirm: tr('Click again to remove'), run: () => remove(c.name) },
     ];
     const fix = bad && (loginFix ? (
-      <button type="button" className="btn sm primary" disabled={!!busy} onClick={() => void loginAgain(c.name)} data-tip={tr("Opens the provider's sign-in; it comes back here")}>
+      <Button variant="primary" size="sm" busy={busy === `login:${c.name}`} disabled={!!busy} onClick={() => void loginAgain(c.name)} tip={tr("Opens the provider's sign-in; it comes back here")}>
         {busy === `login:${c.name}` ? tr('Opening…') : signInLabel}
-      </button>
+      </Button>
     ) : g.id === 'key' && keys[0] ? (
-      <button type="button" className="btn sm primary" disabled={!!busy} onClick={() => (setReplacing(keys[0]), setValue(''))} data-tip={tr('A new key from the service; it is checked right away')}>
+      <Button variant="primary" size="sm" disabled={!!busy} onClick={() => (setReplacing(keys[0]), setValue(''))} tip={tr('A new key from the service; it is checked right away')}>
         {keyLabel(keys[0])}
-      </button>
+      </Button>
     ) : null);
     const sub = connectorSub(c, page.secrets) + (c.errorAt ? ` · ${when(c.errorAt)}` : '');
     return (
@@ -507,7 +509,7 @@ export function Logins({
           <span className="mrow-name">{c.name}</span>
           {c.state !== 'ok' && <Badge tone="bad">{tr(STATE_TEXT[c.state])}</Badge>}
           <span className="mrow-usage logins-desc" title={c.error ?? sub}>
-            {busy === `check:${c.name}` ? tr('Checking…') : sub}
+            {busy === `check:${c.name}` ? <span className="td-shimmer-text">{tr('Checking…')}</span> : sub}
           </span>
           {!formFor && fix}
           <RowMenu label={c.name} items={items} />
@@ -523,22 +525,22 @@ export function Logins({
       <div className="mpage-head">
         <h2>{tr('Connectors')}</h2>
         <span className="mrow-fill" />
-        <button type="button" className="btn sm ghost" onClick={load} data-tip={tr('Read again · R')}>
+        <Button variant="ghost" size="sm" onClick={load} tip={tr('Read again · R')}>
           <I.refresh /> {tr('Refresh')}
-        </button>
+        </Button>
         {onFolders && (
-          <button type="button" className="btn sm ghost" onClick={onFolders} data-tip={tr('Which connectors the sessions in a folder get · F')}>
+          <Button variant="ghost" size="sm" onClick={onFolders} tip={tr('Which connectors the sessions in a folder get · F')}>
             {tr('Per folder')}
-          </button>
+          </Button>
         )}
       </div>
       {hits && (
         <div className="mgroup">
           <div className="mgroup-head logins-found">
             <span>{tr('Found for “{q}”', { q: q.trim() })}</span>
-            <button type="button" className="icon-btn sm" data-tip={tr('Close · esc')} aria-label={tr('Close the results')} onClick={() => setHits(null)}>
+            <IconButton size="sm" tip={tr('Close · esc')} label={tr('Close the results')} onClick={() => setHits(null)}>
               <I.close />
-            </button>
+            </IconButton>
           </div>
           {hits.length === 0 && <div className="mrow muted">{tr("Nothing found. A connector's URL works too.")}</div>}
           {hits.slice(0, 8).map((h) => {
@@ -551,9 +553,9 @@ export function Logins({
                   <span className="mrow-usage logins-desc" title={h.description}>
                     {h.description}
                   </span>
-                  <button type="button" className="btn sm" disabled={have || !!busy} onClick={() => void add(h.id)}>
+                  <Button size="sm" busy={busy === `add:${h.id}`} disabled={have || !!busy} onClick={() => void add(h.id)}>
                     {have ? tr('Added') : busy === `add:${h.id}` ? tr('Adding…') : <><I.plus /> {tr('Add')}</>}
-                  </button>
+                  </Button>
                 </div>
               </div>
             );
@@ -580,9 +582,9 @@ export function Logins({
                     {secretSub(s)}
                   </span>
                   {replacing !== k && (
-                    <button type="button" className="btn sm primary" disabled={!!busy} onClick={() => (setReplacing(k), setValue(''))}>
+                    <Button variant="primary" size="sm" disabled={!!busy} onClick={() => (setReplacing(k), setValue(''))}>
                       {tr('Replace')}
-                    </button>
+                    </Button>
                   )}
                 </div>
                 {replacing === k && keyForm(s)}
@@ -646,8 +648,8 @@ export function Logins({
               const bad = rows.filter((s) => brokenSecrets.has(keyOf(s))).length;
               const shown = isOpen(svc, bad);
               return (
-                <div key={svc} className="mrow logins-group">
-                  <button type="button" className="mrow-main logins-group-head" aria-expanded={shown} onClick={() => toggle(svc)}>
+                <Collapsible key={svc} className="mrow logins-group" open={shown} onOpenChange={() => toggle(svc)}>
+                  <CollapsibleTrigger className="mrow-main logins-group-head">
                     <span className={`logins-caret${shown ? ' open' : ''}`}>
                       <I.chevron />
                     </span>
@@ -655,9 +657,9 @@ export function Logins({
                     {bad > 0 && <Badge tone="bad">{tr('{n} failed', { n: bad })}</Badge>}
                     <span className="mrow-fill" />
                     <span className="mrow-usage">{rows.length}</span>
-                  </button>
-                  {shown &&
-                    rows.map((s) => {
+                  </CollapsibleTrigger>
+                  <CollapsibleContent>
+                  {rows.map((s) => {
                       const k = keyOf(s);
                       const failed = brokenSecrets.has(k);
                       const mine = s.service === OWN && s.name !== GATEWAY_KEY;
@@ -676,12 +678,12 @@ export function Logins({
                             <Dot tone={failed ? 'bad' : s.check?.ok === true ? 'ok' : 'wait'} />
                             <span className="mrow-name mono">{s.name}</span>
                             <span className="mrow-usage logins-desc" title={s.check?.detail ?? sub}>
-                              {busy === `check:${k}` ? tr('Checking…') : sub}
+                              {busy === `check:${k}` ? <span className="td-shimmer-text">{tr('Checking…')}</span> : sub}
                             </span>
                             {failed && replacing !== k && (
-                              <button type="button" className="btn sm primary" disabled={!!busy} onClick={() => (setReplacing(k), setValue(''))}>
+                              <Button variant="primary" size="sm" disabled={!!busy} onClick={() => (setReplacing(k), setValue(''))}>
                                 {tr('Replace')}
-                              </button>
+                              </Button>
                             )}
                             <RowMenu label={s.name} items={items} />
                           </div>
@@ -689,11 +691,12 @@ export function Logins({
                         </div>
                       );
                     })}
-                </div>
+                  </CollapsibleContent>
+                </Collapsible>
               );
             })}
             <div className="mrow team-keyform logins-new">
-              <input
+              <Input
                 ref={newRef}
                 value={newName}
                 onChange={(e) => setNewName(e.target.value.toUpperCase().replace(/[^A-Z0-9_]/g, '_'))}
@@ -702,20 +705,20 @@ export function Logins({
                 aria-label={tr('Name of a new key')}
                 data-tip={tr('Add a key · Y')}
               />
-              <input type="password" value={newValue} onChange={(e) => setNewValue(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), saveNew())} placeholder={tr('Value')} autoComplete="off" aria-label={tr('Value of the new key')} />
-              <button type="button" className="btn sm" disabled={!newName.trim() || !newValue || !!busy} onClick={saveNew}>
-                {busy === 'new' ? tr('Saving…') : tr('Add key')} <kbd>↵</kbd>
-              </button>
+              <Input type="password" value={newValue} onChange={(e) => setNewValue(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), saveNew())} placeholder={tr('Value')} autoComplete="off" aria-label={tr('Value of the new key')} />
+              <Button busy={busy === 'new'} size="sm" disabled={!newName.trim() || !newValue || !!busy} onClick={saveNew}>
+                {busy === 'new' ? tr('Saving…') : tr('Add key')} <Kbd>↵</Kbd>
+              </Button>
             </div>
           </div>
         </>
       )}
       <div className="dialog-bar">
         <span className="composer-hint">
-          <span className="hint-item"><kbd>/</kbd> {tr('search')}</span>
-          <span className="hint-item"><kbd>Y</kbd> {tr('key')}</span>
-          <span className="hint-item"><kbd>R</kbd> {tr('refresh')}</span>
-          {onFolders && <span className="hint-item"><kbd>F</kbd> {tr('per folder')}</span>}
+          <span className="hint-item"><Kbd>/</Kbd> {tr('search')}</span>
+          <span className="hint-item"><Kbd>Y</Kbd> {tr('key')}</span>
+          <span className="hint-item"><Kbd>R</Kbd> {tr('refresh')}</span>
+          {onFolders && <span className="hint-item"><Kbd>F</Kbd> {tr('per folder')}</span>}
         </span>
         <CloseButton onClose={onClose} />
       </div>

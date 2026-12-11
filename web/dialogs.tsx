@@ -5,7 +5,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { Logo } from './Logo.tsx';
 import { ProviderWizard } from './ProviderWizard.tsx';
 import { I } from './icons.tsx';
-import { Badge, Button, Empty, InfoTip, Notice, Progress } from './ui.tsx';
+import { Badge, Button, Empty, InfoTip, Notice, Progress, Kbd } from './ui.tsx';
 import { api, logoKey, signsIn, type Account, type Model, type ProviderKind, type ProviderStatus, type ServerAccount, type Task, type Use, type UsageWindow } from './api.ts';
 import { record, recordCant } from './undo.ts';
 import { ModelPicker } from './ModelPicker.tsx';
@@ -15,6 +15,9 @@ import { amAdmin, isMultiplayer } from './team.ts';
 import type { ReactNode } from 'react';
 import { at, DAY, nextWeekday, suggestWhen, tomorrowAt } from './when.ts';
 import { CloseButton, Surface, keyAway } from './surface.tsx';
+import { Input } from './components/ui/input.tsx';
+import { Checkbox } from './components/ui/checkbox.tsx';
+import { Label } from './components/ui/label.tsx';
 import { has, helpRowShown, serverCaps, type Caps } from './caps.ts';
 import { NO_PROVIDER, VENDORS, byVendor, providerLimit, providerWins, vendorOf, vendorOrder, type Win } from './vendors.ts';
 import { rowMenuOpen, type Item } from './RowMenu.tsx';
@@ -28,13 +31,13 @@ const inElectron = navigator.userAgent.includes('Electron');
 /** A key column text ("⇧1 – ⇧9, then ⇧↵") with its keys as keycaps; words between them stay text. */
 const KEY = /^(?:[⌘⇧⌥⌃]*(?:[A-Z0-9↵↑↓\\`?]|Tab)|[⌘⇧⌥⌃]+,|esc)$/;
 export function keycaps(text: string): ReactNode {
-  if (text === '/') return <kbd>/</kbd>;
+  if (text === '/') return <Kbd>/</Kbd>;
   return text.split(/\s+/).filter(Boolean).map((part, i) => {
     const comma = part.endsWith(',') && part.length > 1 && !/^[⌘⇧⌥⌃]+,$/.test(part); // "⌘," is the settings key
     const word = comma ? part.slice(0, -1) : part;
     return (
       <span key={i} className="keys-part">
-        {KEY.test(word) ? <kbd>{word}</kbd> : word === 'or' ? t('or') : word === 'then' ? t('then') : keyText(word)}
+        {KEY.test(word) ? <Kbd>{word}</Kbd> : word === 'or' ? t('or') : word === 'then' ? t('then') : keyText(word)}
         {comma ? ',' : ''}
       </span>
     );
@@ -86,6 +89,8 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['Z  (after Send)', 'Undo send: the text goes back into the compose'],
     ['U', 'Mark read or unread (in the list)'],
     ['⇧O', 'Open in Gmail or Slack'],
+    ['0', 'Calendar: show or hide the day’s agenda (in the list)'],
+    ['← / →   T', 'Calendar: previous / next day, today'],
     ['⌘K', 'Inbox commands for the selected conversation'],
     ['#Scheduled page', ''],
     ['J / K, ↵', 'Move, open its task'],
@@ -161,6 +166,7 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['⇧V', 'Preview: full screen (Esc goes back)'],
     ['Drag a divider', 'Column width; double-click resets; ← → when focused'],
     ['P', 'Pick an element in the preview (desktop app)'],
+    ['⌥⇧R', 'Preview: restart its dev server (.claude/launch.json)'],
     ['⌘[ / ⌘]   or   ⌘← / ⌘→', 'Preview: back / forward'],
     ['⌘↑', 'Preview: back to the page the agent opened'],
     ['Click an image', 'Full size: ← / → move, + / − / 0 zoom'],
@@ -236,11 +242,10 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     return false;
   });
   return (
-    <div className="scrim" onMouseDown={onClose}>
-      <div className="dialog help" onMouseDown={(e) => e.stopPropagation()}>
+    <Surface className="help" onClose={onClose}>
         <div className="help-head">
           <h2>{tr('Keyboard shortcuts')}</h2>
-          <input className="help-filter" autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={tr('Filter')} aria-label={tr('Filter the keys')} spellCheck={false} />
+          <Input bare className="help-filter" autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={tr('Filter')} aria-label={tr('Filter the keys')} spellCheck={false} />
           <CloseButton onClose={onClose} />
         </div>
         <div className="help-body" role="region" tabIndex={0} aria-label={tr("All keys")}>
@@ -262,8 +267,7 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
             </tbody>
           </table>
         </div>
-      </div>
-    </div>
+    </Surface>
   );
 }
 
@@ -743,9 +747,11 @@ export function AccountSwitch({
           }}
         >
           <Logo kind="claude" />
-          <input
+          <Input
+            bare
             autoFocus
             type="email"
+            aria-label={tr('Email of the Claude account')}
             placeholder={tr('Email of the Claude account')}
             value={newEmail}
             onChange={(e) => setNewEmail(e.target.value)}
@@ -863,7 +869,7 @@ export function AccountSwitch({
         }
       >
         <span className="pcards-head-acts">
-          <Button variant="ghost" size="sm" className={`acct-refresh ${loading ? 'busy' : ''}`} icon={loading ? <span className="spin sm" /> : <I.refresh />} onClick={() => !loading && !busy && load()} tip={tr('Check the usage again · R')} aria-label={tr('Refresh')}>
+          <Button variant="ghost" size="sm" className="acct-refresh" busy={loading} icon={<I.refresh />} onClick={() => !busy && load()} tip={tr('Check the usage again · R')} aria-label={tr('Refresh')}>
             <span>{loading ? tr('Checking usage…') : tr('Refresh')}</span>
           </Button>
           <Button variant="primary" size="sm" icon={<I.plus />} kbd="A" onClick={() => setAdding(true)} tip={tr('Google Antigravity, OpenAI Codex, OpenRouter, Ollama, LM Studio, any endpoint · A')}>
@@ -932,7 +938,7 @@ export function AccountSwitch({
       </div>
       {keyFor && (
         <div className="team-keyform acct-keyform">
-          <input
+          <Input
             className="plain"
             type="password"
             value={keyValue}
@@ -946,7 +952,7 @@ export function AccountSwitch({
             autoComplete="off"
             aria-label={tr('Your key for {name}', { name: keyFor.name })}
           />
-          <Button variant="primary" size="sm" kbd="↵" disabled={!keyValue.trim() || !!busy} onClick={saveKey}>
+          <Button variant="primary" size="sm" kbd="↵" busy={busy === `key:${keyFor.id}`} disabled={!keyValue.trim() || !!busy} onClick={saveKey}>
             {busy === `key:${keyFor.id}` ? tr('Checking…') : tr('Save')}
           </Button>
           <Button variant="ghost" size="sm" kbd="esc" onClick={() => setKeyFor(null)}>
@@ -958,9 +964,10 @@ export function AccountSwitch({
       {!providersOnly && accounts && accounts.length > 1 && server && <p className="acct-note">{tr('New tasks use the account in use; running tasks keep theirs. At a usage limit Taskdesk moves on to the next account by itself.')}</p>}
       {accounts && accounts.length > 1 && !server && (
         <div className="acct-opts">
-          <label>
-            <input type="checkbox" checked={chrome} onChange={(e) => setChrome(e.target.checked)} /> {tr('Also switch Claude in Chrome (restarts Chrome)')} <kbd>C</kbd>
-          </label>
+          <span className="acct-opt">
+            <Checkbox id="acct-chrome" checked={chrome} onCheckedChange={(v) => setChrome(v === true)} />
+            <Label htmlFor="acct-chrome">{tr('Also switch Claude in Chrome (restarts Chrome)')}</Label> <Kbd>C</Kbd>
+          </span>
         </div>
       )}
       {!providersOnly && !privateSide && (
@@ -968,12 +975,12 @@ export function AccountSwitch({
       )}
       <div className="dialog-bar">
         <span className="composer-hint">
-          <span className="hint-item"><kbd>1</kbd>–<kbd>9</kbd> {tr('pick')}</span>
-          <span className="hint-item"><kbd>↑</kbd><kbd>↓</kbd><kbd>↵</kbd> {tr('choose')}</span>
-          <span className="hint-item"><kbd>A</kbd> {tr('add a provider')}</span>
-          {!server && (<><span className="hint-item"><kbd>S</kbd> {tr('sign in again')}</span><span className="hint-item"><kbd>N</kbd> {tr('new account')}</span></>)}
-          <span className="hint-item"><kbd>R</kbd> {tr('refresh')}</span>
-          {!providersOnly && !privateSide && <span className="hint-item"><kbd>O</kbd> {tr('next subscription')}</span>}
+          <span className="hint-item"><Kbd>1</Kbd>–<Kbd>9</Kbd> {tr('pick')}</span>
+          <span className="hint-item"><Kbd>↑</Kbd><Kbd>↓</Kbd><Kbd>↵</Kbd> {tr('choose')}</span>
+          <span className="hint-item"><Kbd>A</Kbd> {tr('add a provider')}</span>
+          {!server && (<><span className="hint-item"><Kbd>S</Kbd> {tr('sign in again')}</span><span className="hint-item"><Kbd>N</Kbd> {tr('new account')}</span></>)}
+          <span className="hint-item"><Kbd>R</Kbd> {tr('refresh')}</span>
+          {!providersOnly && !privateSide && <span className="hint-item"><Kbd>O</Kbd> {tr('next subscription')}</span>}
         </span>
         <span style={{ flex: 1 }} />
         <CloseButton onClose={() => !busy && onClose()} />
@@ -1000,8 +1007,7 @@ export function TaskModel({ task, onClose, onDone }: { task: Task; onClose: () =
   const tr = useT();
   const { models, providers } = useModels();
   return (
-    <div className="scrim" onMouseDown={onClose}>
-      <div className="dialog acct-dialog" onMouseDown={(e) => e.stopPropagation()}>
+    <Surface className="acct-dialog" onClose={onClose}>
         <h2>{tr('Model of this task')}</h2>
         <p className="dialog-lede">{tr('Now: {model}.', { model: task.route && !task.provider ? (task.route.pick === 'pending' ? tr('Automatic') : tr('Automatic ({model})', { model: modelName(models, providers, { provider: 'claude', model: task.model }) })) : modelName(models, providers, { provider: task.provider ?? 'claude', model: task.model }) })} {task.incognito ? tr('An incognito task runs on Claude models only.') : tr('Another provider starts a new session with a handover of the chat.')}</p>
         <div className="acct-models static">
@@ -1024,14 +1030,13 @@ export function TaskModel({ task, onClose, onDone }: { task: Task; onClose: () =
         </div>
         <div className="dialog-bar">
           <span className="composer-hint">
-            <span className="hint-item"><kbd>↑</kbd><kbd>↓</kbd> {tr('choose')}</span>
-            <span className="hint-item"><kbd>↵</kbd> {tr('set')}</span>
+            <span className="hint-item"><Kbd>↑</Kbd><Kbd>↓</Kbd> {tr('choose')}</span>
+            <span className="hint-item"><Kbd>↵</Kbd> {tr('set')}</span>
           </span>
           <span style={{ flex: 1 }} />
           <CloseButton onClose={onClose} />
         </div>
-      </div>
-    </div>
+    </Surface>
   );
 }
 
@@ -1093,9 +1098,8 @@ export function CommandPalette({ commands, extra, onRun, onClose }: { commands: 
 
   let lastGroup = '';
   return (
-    <div className="scrim" onMouseDown={onClose}>
-      <div className="dialog palette" onMouseDown={(e) => e.stopPropagation()}>
-        <input autoFocus className="pal-input" value={q} onChange={(e) => setQ(e.target.value)} placeholder={tr('Search commands')} spellCheck={false} />
+    <Surface className="palette" onClose={onClose} aria-label={tr('Command palette')}>
+        <Input bare autoFocus className="pal-input" value={q} onChange={(e) => setQ(e.target.value)} placeholder={tr('Search commands')} aria-label={tr('Search commands')} spellCheck={false} />
         <div className="pick-list pal-list" ref={listRef}>
           {shown.length === 0 && <Empty center>{tr('No command matches.')}</Empty>}
           {shown.map((c, i) => {
@@ -1114,7 +1118,7 @@ export function CommandPalette({ commands, extra, onRun, onClose }: { commands: 
                         <span key={g} className="pal-keygroup">
                           {g > 0 && <span className="pal-then">{tr('then')}</span>}
                           {group.split(' ').filter(Boolean).map((k, j) => (
-                            <kbd key={j}>{k}</kbd>
+                            <Kbd key={j}>{k}</Kbd>
                           ))}
                         </span>
                       ))}
@@ -1125,8 +1129,7 @@ export function CommandPalette({ commands, extra, onRun, onClose }: { commands: 
             );
           })}
         </div>
-      </div>
-    </div>
+    </Surface>
   );
 }
 
@@ -1212,15 +1215,16 @@ export function RemindDialog({ title, current, onPick, onClear, onClose, heading
   });
 
   return (
-    <div className="scrim" onMouseDown={onClose}>
-      <div className="dialog remind-dialog" onMouseDown={(e) => e.stopPropagation()}>
+    <Surface className="remind-dialog" onClose={onClose}>
         <h2>{tr(heading ?? 'Remind me')}</h2>
         <p className="dialog-lede">
           {tr(lede ?? '“{title}” comes back to Needs you at this time.', { title })}{current ? ` ${tr('Now set for {when}.', { when: whenAt(current) })}` : ''}
         </p>
-        <label className="remind-custom">
-          <input
+        <div className="remind-custom">
+          <Input
+            bare
             ref={inputRef}
+            aria-label={tr('Type a time')}
             value={custom}
             onChange={(e) => setCustom(e.target.value)}
             placeholder={tr('Type a time: 2 days, 3h, tomorrow evening, fri 3pm, next week, 24.12.')}
@@ -1228,7 +1232,7 @@ export function RemindDialog({ title, current, onPick, onClear, onClose, heading
             autoFocus
           />
           {q && rows.length === 0 && <span className="remind-preview bad">{tr('Not a time')}</span>}
-        </label>
+        </div>
         <div className="pick-list remind-list">
           {rows.map((r, i) => (
             <button type="button" key={r.key} className={`pal-row ${i === sel ? 'on' : ''}`} onMouseMove={() => setActive(i)} onClick={r.run}>
@@ -1239,14 +1243,13 @@ export function RemindDialog({ title, current, onPick, onClear, onClose, heading
         </div>
         <div className="dialog-bar">
           <span className="composer-hint">
-            <span className="hint-item"><kbd>↑</kbd><kbd>↓</kbd> {tr('choose')}</span>
-            <span className="hint-item"><kbd>↵</kbd> {tr('set')}</span>
+            <span className="hint-item"><Kbd>↑</Kbd><Kbd>↓</Kbd> {tr('choose')}</span>
+            <span className="hint-item"><Kbd>↵</Kbd> {tr('set')}</span>
           </span>
           <span style={{ flex: 1 }} />
           <CloseButton onClose={onClose} />
         </div>
-      </div>
-    </div>
+    </Surface>
   );
 }
 

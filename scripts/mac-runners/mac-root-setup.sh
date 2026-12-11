@@ -103,7 +103,7 @@ cat > /Library/LaunchDaemons/dev.taskdesk.ci-runner.plist <<EOF
 <key>Label</key><string>dev.taskdesk.ci-runner</string>
 <key>UserName</key><string>tdci</string>
 <key>GroupName</key><string>staff</string>
-<key>ProgramArguments</key><array><string>$r/run.sh</string></array>
+<key>ProgramArguments</key><array><string>$r/bin/runsvc.sh</string></array>
 <key>WorkingDirectory</key><string>$r</string>
 <key>EnvironmentVariables</key><dict><key>HOME</key><string>/Users/tdci</string></dict>
 <key>SessionCreate</key><true/>
@@ -126,6 +126,7 @@ cat > /Library/LaunchDaemons/dev.taskdesk.ci-runner-gate.plist <<EOF
 </dict></plist>
 EOF
 chmod 644 /Library/LaunchDaemons/dev.taskdesk.ci-runner*.plist
+launchctl bootout system/dev.taskdesk.ci-runner 2>/dev/null || true
 launchctl bootout system/dev.taskdesk.ci-runner-gate 2>/dev/null || true
 launchctl bootstrap system /Library/LaunchDaemons/dev.taskdesk.ci-runner-gate.plist
 sleep 5

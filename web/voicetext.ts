@@ -48,6 +48,8 @@ type Job = {
   text: Promise<string>;
   /** the recording's length, for the sent message's wave while it is written down */
   seconds: number;
+  /** live on-device preview heard while recording (shown in grey until the final cleaned text replaces it) */
+  preview: string;
   done: boolean;
   /** sent with Send before the text was ready: it goes nowhere else */
   sent: boolean;
@@ -111,7 +113,7 @@ export function dictate(box: string, recording: Recording, draft?: BoxDraft): vo
     resolveRec(id);
     return (await serverText(id)).trim();
   })();
-  const job: Job = { seq: n, box, rec, text, seconds: recording.seconds, done: false, sent: false };
+  const job: Job = { seq: n, box, rec, text, seconds: recording.seconds, preview: (recording.live ?? "").trim(), done: false, sent: false };
   jobs.set(n, job);
   changed();
   void text.then(
@@ -147,6 +149,13 @@ export type Dictated = { rec: Promise<string | null>; text: () => Promise<string
 
 /** Texts of this box still being written down (not sent). */
 export const working = (box: string) => [...jobs.values()].filter((j) => j.box === box && !j.sent).length;
+/** Combined live preview of pending jobs for this box (shown in grey until the final cleaned text replaces it). */
+export const previewOf = (box: string) =>
+  [...jobs.values()]
+    .filter((j) => j.box === box && !j.sent && j.preview)
+    .sort((a, b) => a.seq - b.seq)
+    .map((j) => j.preview)
+    .join(" ");
 export const errorOf = (box: string) => errors.get(box) ?? null;
 export const clearError = (box: string) => {
   if (errors.delete(box)) changed();

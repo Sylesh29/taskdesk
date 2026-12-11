@@ -8,6 +8,9 @@
 //                                              and added (Archive unless it is in the Gmail inbox; no session starts)
 //   GET    /api/inbox/connectors               the person's Gmail and Slack connectors not added yet (one click each)
 //   GET    /api/inbox/contacts                 the people of the synced mail, most mailed first (New mail's recipients)
+//   GET    /api/inbox/calendar?day=&tz=&fresh= the calendar pane: one day's events of every Gmail channel's Google account,
+//                                              merged ({day, tz, accounts, events}; server/inboxcalendar.ts). Read only: the
+//                                              person and their own agents read it; nothing here writes to a calendar
 //   POST   /api/inbox/compose                  { source, to, cc?, bcc?, subject?, text } the person's New mail, sent as a new Gmail
 //                                              thread in code (403 for agents) → { thread?, messageId, url }
 //   POST   /api/inbox/sync                     read every channel now
@@ -57,6 +60,8 @@ import { defaultProvider } from '../modelready.ts';
 import { openModel } from '../openmodels.ts';
 import { personHome } from '../authz.ts';
 import { settleFollowUps, startOutbox, type OutItem, type SendResult as OutSendResult } from '../inboxsend.ts';
+import { agendaFor } from '../inboxcalendar.ts';
+import { dayOf, parseDay, zoneOf } from '../../web/inboxcalendar.ts';
 
 /** The list leaves out all but the newest message of each thread (a thread opens with GET /api/inbox/threads/:id). */
 const brief = (t: InboxThread) => ({ ...t, messages: t.messages.slice(-1), count: t.messages.length });
@@ -366,6 +371,13 @@ export function register(router: Router) {
         return 'error' in r ? json(res, r.status, { error: r.error }) : json(res, 200, brief(r.thread));
       }
       if (parts[2] === 'connectors' && parts.length === 3 && method === 'GET') return json(res, 200, { connectors: await readableConnectors(person) });
+      if (parts[2] === 'calendar' && parts.length === 3 && method === 'GET') {
+        const tz = zoneOf(url.searchParams.get('tz'));
+        const asked = url.searchParams.get('day');
+        const day = asked ? parseDay(asked) : dayOf(Date.now(), tz);
+        if (!day) return json(res, 400, { error: 'day: YYYY-MM-DD' });
+        return json(res, 200, await agendaFor(person, day, tz, { fresh: url.searchParams.get('fresh') === '1' }));
+      }
       if (parts[2] === 'contacts' && parts.length === 3 && method === 'GET') {
         const d = readInbox(person);
         const mail = new Set(d.sources.filter((x) => x.channel === 'email').map((x) => x.id));

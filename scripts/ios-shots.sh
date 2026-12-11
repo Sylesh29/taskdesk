@@ -277,10 +277,12 @@ xcrun simctl ui "$DEV" appearance light || true
 APP="$ROOT/ios/build/Build/Products/Debug-iphonesimulator/Taskdesk.app"
 xcrun simctl install "$DEV" "$APP"
 PAIR="taskdesk://pair?host=$IP&port=$PORT&token=$TOKEN"
+LANG_ARGS=()
+[ "${SHOTS_ONLY:-}" = german ] || LANG_ARGS=(-AppleLanguages "(en)" -AppleLocale en_US)
 shot() { # name, wait seconds, launch args…
   local name="$1" wait="$2"; shift 2
   xcrun simctl terminate "$DEV" dev.taskdesk.mobile 2>/dev/null || true
-  xcrun simctl launch "$DEV" dev.taskdesk.mobile -demoPair "$PAIR" "$@"
+  xcrun simctl launch "$DEV" dev.taskdesk.mobile ${LANG_ARGS[@]+"${LANG_ARGS[@]}"} -demoPair "$PAIR" "$@"
   sleep "$wait"
   xcrun simctl io "$DEV" screenshot ${SHOTS_DISPLAY:+--display="$SHOTS_DISPLAY" --mask=black} "$OUT/$name.png"
 }

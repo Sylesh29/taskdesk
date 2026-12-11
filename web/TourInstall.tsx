@@ -7,7 +7,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, type InstallItem, type InstallStatus } from './api.ts';
 import { I } from './icons.tsx';
-import { Button, Spinner } from './ui/parts.tsx';
+import { Button } from './ui/parts.tsx';
+import { Skeleton } from './components/ui/skeleton.tsx';
+import { TourMore } from './TourChoice.tsx';
 import { serverText, t, useT } from './i18n.ts';
 
 /** `only`: just these items (the model step installs Claude Code alone). `onStatus`: every status, for the tour.
@@ -97,7 +99,7 @@ export function InstallList({ only, onStatus, onReady, autoStart = false, enterS
         {shown.items.map((i) => (
           <li key={i.id} className={`tour-check ${markOf(i)}`}>
             <span className="tour-check-mark">
-              {i.state === 'running' ? <Spinner size="sm" label={tr('Installing {name}', { name: i.title })} /> : i.state === 'present' || i.state === 'done' ? <I.check /> : i.state === 'failed' ? '!' : null}
+              {i.state === 'running' ? <Skeleton shape="circle" role="status" aria-hidden={false} aria-label={tr('Installing {name}', { name: i.title })} /> : i.state === 'present' || i.state === 'done' ? <I.check /> : i.state === 'failed' ? '!' : null}
             </span>
             <span className="tour-check-text">
               <b>{i.title}</b>
@@ -126,10 +128,9 @@ export function InstallList({ only, onStatus, onReady, autoStart = false, enterS
       )}
       {err && <p className="tm-note" role="alert">{err}</p>}
       {shown.log && (
-        <details className="tm-alternatives">
-          <summary>{tr('Details')}</summary>
+        <TourMore summary={tr('Details')}>
           <pre className="ti-log">{shown.log.trim()}</pre>
-        </details>
+        </TourMore>
       )}
     </div>
   );

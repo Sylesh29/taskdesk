@@ -332,10 +332,13 @@ struct VoiceObserving<Content: View>: View {
     let dictation: Dictation
     @ViewBuilder var content: () -> Content
     @State private var state: Dictation.State = .idle
+    @State private var live = ""
 
     var body: some View {
-        let _ = state
-        content().onReceive(dictation.$state.removeDuplicates()) { state = $0 }
+        let _ = (state, live)
+        content()
+            .onReceive(dictation.$state.removeDuplicates()) { state = $0 }
+            .onReceive(dictation.$live.removeDuplicates()) { live = $0 }
     }
 }
 

@@ -40,6 +40,7 @@ Let an AI agent install the desktop app from one prompt: [AGENTS-SETUP.md](AGENT
 - [github-app.md](github-app.md): your own GitHub App for the agents' GitHub sign-in instead of Taskdesk Agents (recommended for production self-hosting): how to register it, its permissions, what changes
 - [github-issues.md](github-issues.md): a label on a GitHub issue starts a task: how to set it up, which labels count
 - [bug-reports.md](bug-reports.md): report a bug or an idea from any app, as a GitHub issue or privately to the team: what a report holds, what is masked, where it goes
+- [devservers.md](devservers.md): dev servers in `.claude/launch.json`: Taskdesk starts, restarts and stops them, and the preview's Start server button
 - [care.md](care.md): how Taskdesk keeps itself healthy: updates, failures repaired at once, the nightly care run, reports to the Taskdesk project
 
 ## For contributors

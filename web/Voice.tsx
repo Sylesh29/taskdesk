@@ -6,7 +6,7 @@ import { api, type VoiceMeta } from "./api.ts";
 import { I } from "./icons.tsx";
 import { Button, IconButton } from "./ui/parts.tsx";
 import { askSpeechAgain, clock, micErrorHere, Recorder, voiceBubble, type Recording } from "./voice.ts";
-import { clearError, dropWorking, errorOf, watch as watchDictation, working } from "./voicetext.ts";
+import { clearError, dropWorking, errorOf, previewOf, watch as watchDictation, working } from "./voicetext.ts";
 import { getLang, translate, useT } from "./i18n.ts";
 
 /** Speech to text for this person: works (`ready`), not set up anywhere yet (`setup`: the mic leads to Settings › Voice),
@@ -17,9 +17,16 @@ let speech: Promise<SpeechState> | null = null;
 /** The last answer, so a box that opens again shows the mic at once (no pop-in). */
 let speechOk = false;
 let speechState: SpeechState = "off";
-type DesktopApple = { appleSpeech?: () => Promise<{ on: boolean }> };
+type DesktopApple = {
+  appleSpeech?: () => Promise<{ on: boolean }>;
+  appleSpeechLiveStart?: () => Promise<{ id: number } | null>;
+  appleSpeechLiveChunk?: (id: number, pcm: ArrayBuffer) => void;
+  appleSpeechLiveStop?: (id?: number) => Promise<boolean>;
+  onAppleSpeechLive?: (cb: (d: { id: number; text: string }) => void) => () => void;
+};
+const desktopApple = () => (window as Window & { taskdeskApp?: DesktopApple }).taskdeskApp;
 const appleOn = () => {
-  const d = (window as Window & { taskdeskApp?: DesktopApple }).taskdeskApp;
+  const d = desktopApple();
   return d?.appleSpeech ? d.appleSpeech().then((x) => !!x?.on, () => false) : Promise.resolve(false);
 };
 async function askSpeech(): Promise<SpeechState> {
@@ -88,6 +95,8 @@ export type Voice = {
   recording: boolean;
   started: number;
   levels: number[];
+  /** Live on-device Apple Speech partial transcription while recording (grey preview in the box). */
+  live: string;
   error: string | null;
   start: () => Promise<void>;
   /** Stops and gives the recording; null when nothing was said (nothing to send). */
@@ -103,47 +112,113 @@ export function useVoice(onToggleStop: (r: Recording | null) => void): Voice {
   const rec = useRef<Recorder | null>(null);
   const [recording, setRecording] = useState(false);
   const [levels, setLevels] = useState<number[]>([]);
+  const [live, setLive] = useState("");
+  const liveRef = useRef("");
+  const liveIdRef = useRef<number | null>(null);
+  const liveGenRef = useRef(0);
+  const liveBufRef = useRef<ArrayBuffer[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [started, setStarted] = useState(0);
   const stopRef = useRef(onToggleStop);
   stopRef.current = onToggleStop;
 
+  useEffect(() => {
+    const d = desktopApple();
+    if (!d?.onAppleSpeechLive) return;
+    return d.onAppleSpeechLive(({ id, text }) => {
+      if (liveIdRef.current !== id) return;
+      liveRef.current = text;
+      setLive(text);
+    });
+  }, []);
+
+  const stopLive = useCallback(async () => {
+    liveGenRef.current += 1;
+    const id = liveIdRef.current;
+    liveIdRef.current = null;
+    liveBufRef.current = [];
+    if (id != null) await desktopApple()?.appleSpeechLiveStop?.(id).catch(() => {});
+  }, []);
+
   const start = useCallback(async () => {
     if (rec.current) return;
     setError(null);
     setLevels([]);
-    const r = new Recorder((l) => setLevels((all) => [...all.slice(-119), l]));
+    liveRef.current = "";
+    setLive("");
+    liveBufRef.current = [];
+    const d = desktopApple();
+    const canLive = !!(d?.appleSpeechLiveStart && d.appleSpeechLiveChunk && d.appleSpeechLiveStop);
+    const r = new Recorder(
+      (l) => setLevels((all) => [...all.slice(-119), l]),
+      canLive
+        ? (pcm) => {
+            if (liveIdRef.current != null) d.appleSpeechLiveChunk!(liveIdRef.current, pcm);
+            else if (liveBufRef.current.length < 30) liveBufRef.current.push(pcm);
+          }
+        : undefined,
+    );
     rec.current = r;
     try {
       await r.start();
       setStarted(r.started);
       setRecording(true);
+      if (canLive) {
+        const gen = ++liveGenRef.current;
+        void d.appleSpeechLiveStart!()
+          .then((res) => {
+            if (!res) return;
+            if (liveGenRef.current !== gen || !rec.current) {
+              void d.appleSpeechLiveStop?.(res.id).catch(() => {});
+              return;
+            }
+            liveIdRef.current = res.id;
+            for (const buf of liveBufRef.current) d.appleSpeechLiveChunk!(res.id, buf);
+            liveBufRef.current = [];
+          })
+          .catch(() => {});
+      }
     } catch (e) {
       rec.current = null;
       r.cancel();
+      void stopLive();
       setError(micErrorHere(e, (s) => translate(getLang(), s)));
     }
-  }, []);
+  }, [stopLive]);
   const stop = useCallback(async () => {
     const r = rec.current;
     rec.current = null;
     setRecording(false);
+    const heardLive = liveRef.current.trim();
+    liveRef.current = "";
+    setLive("");
+    await stopLive();
     if (!r) return null;
     const out = await r.stop();
-    return out.heard && out.seconds >= 0.5 ? out : null;
-  }, []);
+    if (!out.heard && !heardLive) return null;
+    return out.seconds >= 0.5 ? { ...out, live: heardLive || undefined } : null;
+  }, [stopLive]);
   const cancel = useCallback(() => {
     rec.current?.cancel();
     rec.current = null;
     setRecording(false);
-  }, []);
+    liveRef.current = "";
+    setLive("");
+    void stopLive();
+  }, [stopLive]);
   const toggle = useCallback(() => {
     if (rec.current) void stop().then((r) => stopRef.current(r));
     else void start();
   }, [start, stop]);
   // A recording never outlives its box.
-  useEffect(() => () => rec.current?.cancel(), []);
-  return { available, setup: speechNow === "setup", recording, started, levels, error, start, stop, cancel, toggle };
+  useEffect(
+    () => () => {
+      rec.current?.cancel();
+      void stopLive();
+    },
+    [stopLive],
+  );
+  return { available, setup: speechNow === "setup", recording, started, levels, live, error, start, stop, cancel, toggle };
 }
 
 /** ⌃⌥R in a box: start a voice message, again: send it. */
@@ -321,7 +396,7 @@ export function VoiceHead({ voice, onRetry, onCancel, dictated = false }: { voic
   const state =
     voice.state === "pending" ? (
       <span className="voice-state pending">
-        {tr("Transcribing")}<span className="voice-dots" />
+        <span className="td-shimmer-text">{tr("Transcribing…")}</span>
       </span>
     ) : voice.state === "empty" ? (
       <span className="voice-state">{tr("Nothing heard")}</span>
@@ -342,15 +417,14 @@ export function VoiceHead({ voice, onRetry, onCancel, dictated = false }: { voic
   return (
     <div className={`voice-head ${voice.state}${dictated ? " dictated" : ""}`}>
       {canPlay ? (
-        <button
-          type="button"
+        <IconButton
+          size="sm"
           className={`voice-icon voice-play${player.on ? " on" : ""}`}
           onClick={player.toggle}
-          data-tip={player.on ? tr("Pause") : tr("Play the voice message")}
-          aria-label={player.on ? tr("Pause") : tr("Play the voice message")}
+          label={player.on ? tr("Pause") : tr("Play the voice message")}
         >
           {player.on ? <I.pause /> : <I.play />}
-        </button>
+        </IconButton>
       ) : (
         <span className="voice-icon">
           <I.mic />
@@ -389,11 +463,22 @@ export function VoiceHead({ voice, onRetry, onCancel, dictated = false }: { voic
   );
 }
 
-/** How many texts of this box are still being written down (voicetext.ts), and its last error. */
-export function useDictation(box: string): { working: number; error: string | null } {
+/** Live grey preview text in a composer box while recording or transcribing, replaced by the final cleaned text. */
+export function VoiceLive({ text, onFocus }: { text: string; onFocus?: () => void }) {
+  const trimmed = text.trim();
+  if (!trimmed) return null;
+  return (
+    <div className="voice-live" aria-live="polite" onClick={onFocus}>
+      {trimmed}
+    </div>
+  );
+}
+
+/** How many texts of this box are still being written down (voicetext.ts), its live preview, and its last error. */
+export function useDictation(box: string): { working: number; preview: string; error: string | null } {
   const [, setTick] = useState(0);
   useEffect(() => watchDictation(() => setTick((n) => n + 1)), []);
-  return { working: working(box), error: errorOf(box) };
+  return { working: working(box), preview: previewOf(box), error: errorOf(box) };
 }
 
 /** The pill in the box's bottom row while its dictated text is being written down: × drops it, "Transcribing…";

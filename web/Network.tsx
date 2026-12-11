@@ -10,7 +10,7 @@ import QRCode from "qrcode";
 import { api, type MeshDevice } from "./api.ts";
 import { SetGroup, SetRow, SetTitle } from "./Settings.tsx";
 import { isTyping } from "./typing.ts";
-import { Notice } from "./ui.tsx";
+import { Notice, Button } from "./ui.tsx";
 import { GetAppTile, QrTile } from "./GetPhoneApp.tsx";
 import { uiLocale, useT } from "./i18n.ts";
 
@@ -81,12 +81,12 @@ export function NetworkPage({ flash }: { flash: (text: string) => void }) {
   return (
     <>
       <SetTitle title={tr("Taskdesk network")}>
-        <button type="button" className="btn sm" onClick={() => void add("phone")} data-tip={tr("A QR code for the phone app on another phone · P")}>
+        <Button size="sm" onClick={() => void add("phone")} tip={tr("A QR code for the phone app on another phone · P")}>
           {tr("Add a phone")}
-        </button>
-        <button type="button" className="btn sm primary" onClick={() => void add("desktop")} data-tip={tr("A code for the desktop app on another computer · C")}>
+        </Button>
+        <Button variant="primary" size="sm" onClick={() => void add("desktop")} tip={tr("A code for the desktop app on another computer · C")}>
           {tr("Add a computer")}
-        </button>
+        </Button>
       </SetTitle>
       {error && <Notice tone="danger" inline className="mrow">{error}</Notice>}
       {join && (
@@ -105,9 +105,9 @@ export function NetworkPage({ flash }: { flash: (text: string) => void }) {
           ) : (
             <div className="mrow join-code">
               <code className="mono">{join.code}</code>
-              <button type="button" className="btn sm" onClick={() => void copy()} data-tip={tr("Paste it on the desktop app's start page, or in its menu: File › Change Server…")}>
+              <Button size="sm" onClick={() => void copy()} tip={tr("Paste it on the desktop app's start page, or in its menu: File › Change Server…")}>
                 {tr("Copy")}
-              </button>
+              </Button>
             </div>
           )}
         </SetGroup>
@@ -118,9 +118,9 @@ export function NetworkPage({ flash }: { flash: (text: string) => void }) {
         {devices?.map((d) => (
           <SetRow key={d.id} label={<>{d.name}</>} tip={d.ip ?? undefined}>
             <span className={d.online ? "ok" : "muted"}>{d.online ? tr("Online") : d.lastSeen ? tr("Seen {date}", { date: new Date(d.lastSeen).toLocaleDateString(uiLocale()) }) : tr("Offline")}</span>
-            <button type="button" className="btn sm ghost" onClick={() => void remove(d)} data-tip={tr("It can no longer reach this server")}>
+            <Button variant="ghost" size="sm" onClick={() => void remove(d)} tip={tr("It can no longer reach this server")}>
               {tr("Remove")}
-            </button>
+            </Button>
           </SetRow>
         ))}
       </SetGroup>
