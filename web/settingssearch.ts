@@ -179,6 +179,10 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "github", label: "App slug", group: "Use your own GitHub App", words: "github app slug name" }, // i18n-ignore
   { section: "github", label: "Client ID", group: "Use your own GitHub App", words: "github app client id iv23 oauth" }, // i18n-ignore
   { section: "github", label: "Back to Taskdesk Agents", group: "Use your own GitHub App", words: "default reset github app" }, // i18n-ignore
+  { section: "github", label: "Tasks from GitHub issues", words: "github issues label labelled start task automatic trigger repository" }, // i18n-ignore
+  { section: "github", label: "Repository", group: "Tasks from GitHub issues", words: "github issues repository owner name" }, // i18n-ignore
+  { section: "github", label: "Label", group: "Tasks from GitHub issues", words: "github issues label" }, // i18n-ignore
+  { section: "github", label: "Folder", group: "Tasks from GitHub issues", words: "github issues folder checkout" }, // i18n-ignore
   // Passwords (server)
   { section: "passwords", label: "Your devices", group: "Passwords", words: "devices phone computer mac key link linked set up this computer approve", find: "Your devices", only: ["server"] }, // i18n-ignore
   { section: "passwords", label: "This computer", group: "Your devices", words: "computer mac set up passwords vaults key secure enclave device", only: ["server"] }, // i18n-ignore

@@ -186,6 +186,9 @@ export const UNDO_TABLE: Record<string, Entry> = {
   loginAgain: { what: () => t("Signed in again"), why: SECRET },
   // The GitHub App of the sign-in: a change drops the old app's token, so going back needs a new sign-in too.
   setGithubApp: { what: () => t("Changed the GitHub App"), why: () => t("Set the other app again in Settings › GitHub and sign in again.") },
+  // The repositories whose labelled issues start tasks: what runs by itself changes only by the person's own click.
+  addGithubIssues: { what: () => t("Added a repository for GitHub issues"), why: SECURITY },
+  removeGithubIssues: { what: () => t("Removed a repository for GitHub issues"), why: SECURITY },
   // Server browser
   browserRoute: { what: () => t("Changed where a site goes out"), why: () => t("Change it again in the browser's settings.") },
   setSensitiveSites: { what: () => t("Changed the sensitive sites"), why: () => t("Change the list again.") },

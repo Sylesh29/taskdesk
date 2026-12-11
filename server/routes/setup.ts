@@ -7,6 +7,9 @@
 //   GET  /api/mac-permissions          (Mac) { installed, accessibility, screenRecording }: Cua Driver's own permissions (read-only)
 //   POST /api/mac-permissions/cua      (Mac) opens Cua Driver's guide that walks through both switches
 //   POST /api/github/login             { star? }: the GitHub sign-in in a terminal; star: true stars Taskdesk after it worked
+//   GET  /api/github/issues            the repositories whose labelled issues start tasks { repos: [{ id, repo, label, cwd, note? }] }
+//   POST /api/github/issues            { repo, label, cwd } adds one; DELETE /api/github/issues/<id> removes it (the
+//                                      person's own clicks; both answer the list)
 //   GET  /api/github/app               the GitHub App the sign-in uses { slug, clientId, own, installUrl, signedIn }
 //   POST /api/github/app               { slug, clientId } the person's own app | { reset: true } Taskdesk Agents (the
 //                                      person only; another app drops the old sign-in: { signedOut: true })
@@ -16,7 +19,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { Router } from './router.ts';
-import { DEMO, json, readBody, route } from './router.ts';
+import { DEMO, expandHome, json, readBody, route } from './router.ts';
 import type { Ctx } from '../ctx.ts';
 import { ctxPerson, personHome, trackTerminal } from '../authz.ts';
 import { MODE, isServer } from '../mode.ts';
@@ -50,6 +53,8 @@ import { capsFor, setupBase } from './system.ts';
 import { dictationStatus } from '../dictate.ts';
 import { cuaPermissions, startCuaGrant } from '../macperms.ts';
 import { GH_LOGIN_CARD, forgetGithubLogin, ghLoginCommand, githubApp, githubAppProblem, githubLoginSettled, setGithubApp } from '../github.ts';
+import { addWatch, listWatches, removeWatch } from '../githubissues.ts';
+import { folderProblem, lookAtIssues } from '../githubissuetask.ts';
 import { openTerminal } from '../terminal.ts';
 import { ACTIONS, applyAction, isItemId, sessionItems, isMailConnector, itemsFor, loadStored, loginsState, openItems, phoneItemFor, phoneState, resolve, saveStored, serverCuaState, type Action, type Detected, type ItemId, type Platform } from '../setupitems.ts';
 import { createServerPreset, desktopOpen } from '../desktopwindows.ts';
@@ -444,6 +449,31 @@ export function register(router: Router) {
     } catch (e) {
       return json(res, 500, { error: (e as Error).message });
     }
+  });
+  // The repositories whose labelled issues start tasks (Settings › GitHub; githubissues.ts). From then on a label on
+  // GitHub starts an agent with the person's rights, so only the person sets one up, never an agent.
+  router.add(async (ctx, req, res, url) => {
+    const { parts, method } = route(req, url);
+    if (parts[0] !== 'api' || parts[1] !== 'github' || parts[2] !== 'issues' || parts.length > 4) return false;
+    const me = ctxPerson(ctx);
+    if (isMultiplayer() && !me) return json(res, 403, { error: 'You are not a person of this server.' });
+    const list = () => ({ repos: listWatches(ctx.person).map(({ id, repo, label, cwd, note }) => ({ id, repo, label, cwd, ...(note ? { note } : {}) })) });
+    if (method === 'GET' && parts.length === 3) return json(res, 200, list());
+    const adds = method === 'POST' && parts.length === 3;
+    if (!adds && !(method === 'DELETE' && parts.length === 4)) return false;
+    if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'Only the person sets up which GitHub issues start tasks, in Settings › GitHub.' });
+    if (!adds) return removeWatch(ctx.person, parts[3]) ? json(res, 200, list()) : json(res, 404, { error: 'No such repository.' });
+    const body = await readBody(req);
+    const given = String(body.cwd ?? '').trim();
+    if (!given) return json(res, 400, { error: 'Pick the folder of the repository.' });
+    const cwd = expandHome(given, me ? personHome(me) : undefined);
+    const bad = folderProblem(ctx.person, cwd);
+    if (bad) return json(res, 400, { error: bad });
+    const added = addWatch(ctx.person, { repo: String(body.repo ?? ''), label: String(body.label ?? ''), cwd });
+    if ('error' in added) return json(res, 400, added);
+    // One look at once: a wrong name or a missing sign-in shows in Settings now, not in five minutes.
+    void lookAtIssues();
+    return json(res, 200, list());
   });
   router.add(async (ctx, req, res, url) => {
     const { parts, method } = route(req, url);

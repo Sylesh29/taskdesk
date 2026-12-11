@@ -3,9 +3,10 @@
 // flow on, no secret; `GET`/`POST /api/github/app`, kit/lib/github.mjs; docs/github-app.md). The slug and client ID are
 // checked with the kit's own rule (kit/lib/githubapp.mjs) before they go out. Another app signs the person out of
 // GitHub, so the page says so and offers the sign-in again.
-import { useCallback, useEffect, useState } from "react";
-import { api, type GithubAppState } from "./api.ts";
+import { useCallback, useEffect, useState, type KeyboardEvent } from "react";
+import { api, type GithubAppState, type GithubIssueRepo } from "./api.ts";
 import { appProblem } from "../kit/lib/githubapp.mjs";
+import { tildify } from "./md.tsx";
 import { SetGroup, SetRow, SetTitle } from "./Settings.tsx";
 import { Button, Notice } from "./ui.tsx";
 import { useT } from "./i18n.ts";
@@ -94,6 +95,7 @@ export function GithubSettings({ onSignIn, flash }: { onSignIn: () => void; flas
           </Button>
         </SetRow>
       </SetGroup>
+      <IssueTasks flash={flash} />
       <SetGroup
         title={tr("Use your own GitHub App")}
         note={tr("For a server you run yourself: register a GitHub App of your own with device flow on (no secret needed) and the same permissions as Taskdesk Agents. Whoever owns an app can see where it is installed, so with Taskdesk Agents the Taskdesk team can; with your own app nobody else can. Changing the app signs you out of GitHub. Bug reports as GitHub issues need Taskdesk Agents; with your own app, send them privately.")}
@@ -148,5 +150,83 @@ export function GithubSettings({ onSignIn, flash }: { onSignIn: () => void; flas
         )}
       </SetGroup>
     </>
+  );
+}
+
+/** The repositories whose labelled issues start tasks (server/githubissues.ts; docs/github-issues.md). */
+function IssueTasks({ flash }: { flash: (m: string) => void }) {
+  const tr = useT();
+  const [repos, setRepos] = useState<GithubIssueRepo[]>([]);
+  const [repo, setRepo] = useState("");
+  const [label, setLabel] = useState("taskdesk"); // i18n-ignore: a label on GitHub
+  const [cwd, setCwd] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    const load = () => void api.githubIssues().then((r) => setRepos(r.repos)).catch(() => {});
+    load();
+    const t = setInterval(load, 5000);
+    return () => clearInterval(t);
+  }, []);
+
+  const change = async (run: () => Promise<{ repos: GithubIssueRepo[] }>, done: () => void) => {
+    setErr(null);
+    setBusy(true);
+    try {
+      setRepos((await run()).repos);
+      done();
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const typed = { repo: repo.trim(), label: label.trim(), cwd: cwd.trim() };
+  const ready = !busy && !!typed.repo && !!typed.label && !!typed.cwd;
+  const add = () =>
+    void change(
+      () => api.addGithubIssues(typed),
+      () => {
+        flash(tr("Issues with the label “{label}” start a task in {folder}", { label: typed.label, folder: typed.cwd }));
+        setRepo("");
+        setCwd("");
+      },
+    );
+  const remove = (r: GithubIssueRepo) => void change(() => api.removeGithubIssues(r.id), () => flash(tr("No issue of {repo} starts a task any more", { repo: r.repo })));
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key === "Enter" && ready) add();
+  };
+  const field = { className: "set-input", type: "text", autoComplete: "off", spellCheck: false, onKeyDown };
+
+  return (
+    <SetGroup
+      title={tr("Tasks from GitHub issues")}
+      note={tr("A label on an issue starts a task in the folder you pick. Only a label by someone with write access to the repository counts, and only one added from now on. Taskdesk looks every 5 minutes, with your GitHub sign-in.")}
+    >
+      {repos.map((r) => (
+        <SetRow key={r.id} label={r.repo} sub={r.note ?? tr("Issues with the label “{label}” start a task in {folder}", { label: r.label, folder: tildify(r.cwd) })}>
+          <Button size="sm" disabled={busy} onClick={() => remove(r)} tip={tr("Remove {repo}", { repo: r.repo })}>
+            {tr("Remove")}
+          </Button>
+        </SetRow>
+      ))}
+      <SetRow label={tr("Repository")}>
+        <input {...field} value={repo} onChange={(e) => setRepo(e.target.value)} placeholder="owner/name" aria-label={tr("Repository")} data-testid="gh-issues-repo" />{/* i18n-ignore: GitHub's form */}
+      </SetRow>
+      <SetRow label={tr("Label")}>
+        <input {...field} value={label} onChange={(e) => setLabel(e.target.value)} aria-label={tr("Label")} data-testid="gh-issues-label" />
+      </SetRow>
+      <SetRow label={tr("Folder")} tip={tr("Where the tasks work: your copy of the repository")}>
+        <input {...field} value={cwd} onChange={(e) => setCwd(e.target.value)} placeholder="~/projects/name" aria-label={tr("Folder")} data-testid="gh-issues-folder" />{/* i18n-ignore: a path */}
+        <Button size="sm" variant="primary" kbd="↵" disabled={!ready} onClick={add} tip={tr("Add repository (↵)")}>
+          {tr("Add repository")}
+        </Button>
+      </SetRow>
+      {err && (
+        <div className="mrow">
+          <Notice tone="danger" inline>{err}</Notice>
+        </div>
+      )}
+    </SetGroup>
   );
 }

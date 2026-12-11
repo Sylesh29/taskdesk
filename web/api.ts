@@ -293,6 +293,9 @@ export type Use = { provider: string; model: string } | null;
 /** `kind: 'remind'`: a reminder the agent suggests (`at`, see remindAtOf in when.ts); `reply` goes to the agent when it is due. */
 /** `GET`/`POST /api/github/app` (server/github.ts `GithubApp`). */
 export type GithubAppState = { slug: string; clientId: string; own: boolean; installUrl: string; signedIn: boolean; changed?: boolean; signedOut?: boolean };
+/** A repository whose labelled issues start tasks (`/api/github/issues`, server/githubissues.ts). `note`: why the last
+ *  label did not start one. */
+export type GithubIssueRepo = { id: string; repo: string; label: string; cwd: string; note?: string };
 export type BugReportRow = { id: string; at: number; kind: 'bug' | 'idea'; source: string; status: string; text: string; summary: string | null; task: string | null; githubTask?: string | null };
 /** `more`: a rare choice of a "Taskdesk suggests" card, shown in its ⋯ menu (the key still works). */
 export type Option = { label: string; reply?: string; description?: string; kind?: 'remind'; at?: string; more?: boolean };
@@ -850,6 +853,10 @@ const rawApi = {
   githubApp: () => call<GithubAppState>('GET', '/api/github/app'),
   /** Uses the person's own GitHub App (`null`: back to Taskdesk Agents); another app signs them out (`signedOut`). */
   setGithubApp: (app: { slug: string; clientId: string } | null) => call<GithubAppState>('POST', '/api/github/app', app ?? { reset: true }),
+  /** The repositories whose labelled issues start tasks (Settings › GitHub); a change answers the new list. */
+  githubIssues: () => call<{ repos: GithubIssueRepo[] }>('GET', '/api/github/issues'),
+  addGithubIssues: (b: { repo: string; label: string; cwd: string }) => call<{ repos: GithubIssueRepo[] }>('POST', '/api/github/issues', b),
+  removeGithubIssues: (id: string) => call<{ repos: GithubIssueRepo[] }>('DELETE', `/api/github/issues/${encodeURIComponent(id)}`),
   siteLoginsRemoveMac: () => call<{ ok: boolean }>('POST', '/api/site-logins/mac/remove', {}),
   /** Sets up this computer for the vaults (its Secure Enclave key); the person's own click. */
   computerSetUp: (replace = false) => call<{ ok: boolean; host: string }>('POST', '/api/site-logins/computer', { replace }),

@@ -4,6 +4,8 @@ What changed for the person who uses Taskdesk. Versions follow [semantic version
 
 ## Unreleased
 
+- Tasks from GitHub issues: pick a repository, a label and a folder in Settings › GitHub, and a label on an issue starts a task there. Only a label by someone with write access counts; the agent links its pull request to the issue and comments on it when it needs you or is done. Off until you add a repository. Details: docs/github-issues.md.
+
 ## 0.4.0 (2026-12-11)
 
 - Protected Google accounts added with writing can now use Apps Script (read, change and run a script project) and Gmail filters. Add the account again on the phone with writing (Settings › Protected) so Google asks for the new permissions; these tools always ask for an approval with writing, also when they only read. Read-only accounts stay as they are. Running a script still needs every permission the script itself uses. Self-hosted: enable the Apps Script API in your Google Cloud project.
